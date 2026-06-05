@@ -1,7 +1,7 @@
 % ============================================================================
 %  MARS: Memory for Autonomous Real-time Systems
-%  A GPU-Resident Retrieval Substrate with Native Temporal Decay
-%  and Importance Scoring
+%  Episode-Scoped GPU Retrieval for Real-Time Embodied AI
+%  with Native Temporal Decay and Cross-Modal Bridges
 %
 %  arXiv submission draft — cs.DC with cs.IR cross-listing
 %  Antonello Fratepietro, 2026
@@ -157,9 +157,9 @@ Table~\ref{tab:hwindex}):
   decay and BFS stages), narrowing to parity at $N{=}50$K. The
   optimized cuBLAS+CUB path scales to 13~M memories at 29~ms $p99$ on
   a single 40~GB A100.
-\item All four demonstrator empirical $p99$ deadlines met:
-  AV 0.87~ms (budget 1~ms), robot 0.76~ms (budget 1~ms),
-  AR/VR 1.56~ms (budget 5~ms), voice 0.88~ms (budget 20~ms).
+\item All four demonstrator empirical $p99$ deadlines met
+  (A100 PCIe): AV 0.87~ms (budget 1~ms), robot 0.76~ms (budget
+  1~ms), AR/VR 1.56~ms (budget 5~ms), voice 0.88~ms (budget 20~ms).
 \end{itemize}
 
 \noindent \mars{} fills a specific gap in the GPU retrieval landscape:
@@ -610,6 +610,14 @@ $\bar{d}$ --- bounded by a constant independent of corpus size $N$
 \RETURN Top-$K$ results
 \end{algorithmic}
 \end{algorithm}
+
+\paragraph{On the ``four kernels'' count.} We refer throughout to
+\emph{four compute kernels} (cuBLAS \texttt{Sgemv}, decay, CUB
+top-$K$, BFS). The Stage~5 compaction-and-sort step
+(line~21) is a lightweight GPU-side gather over the visited set that
+turns the $O(N)$ device-to-host copy into an $O(\text{visited})$ one
+(Section~\ref{sec:engineering}); we do not count it as a fifth
+compute stage because its cost is dominated by the four above.
 
 \paragraph{atomicCAS contract used in lines~16--17.}
 We rely on the standard CUDA \texttt{atomicCAS(addr, cmp, val)}
@@ -1263,7 +1271,8 @@ behavior suitable for integration into deterministic real-time pipelines.
 \begin{figure}[!htbp]
 \centering
 \includegraphics[width=\columnwidth]{figures/fig_deadline.png}
-\caption{Deadline compliance for all four demonstrators on A100 SXM4.
+\caption{Deadline compliance for all four demonstrators on A100 PCIe
+  (matching Table~\ref{tab:wall_clock}).
   All pass with 13--96\% headroom below their respective budgets
   (AV: 13\%, robot: 24\%, AR: 69\%, voice: 96\%).}
 \label{fig:deadline}
@@ -1630,7 +1639,8 @@ the failure mode of cosine ANN on small clusters embedded in a
 million distractors is structural, not a property of the encoder.
 
 We validated this on the embodied ``kids playing with a ball'' scene
-(Section~\ref{sec:demos}) with a paired-probes harness: every
+(the kids-ball contract of Section~\ref{sec:competitor_bench}) with a
+paired-probes harness: every
 boost setting and every retrieval scope at a given $N$ uses
 \emph{exactly the same} sequence of probe queries, so per-$N$
 comparisons are within-sample paired tests rather than independent
@@ -1779,7 +1789,13 @@ $N{\le}10^5$, 128 probes at $N{=}10^6$. \mars{} numbers from
 \textbf{Bold} = on the latency--recall Pareto frontier at that $N$
 (maximises \texttt{hit@15} for its latency or minimises latency for
 its \texttt{hit@15}). Multiple bold cells in the same column are
-non-dominated by any other row at that $N$.}
+non-dominated by any other row at that $N$. The episode-scoped
+$N{=}10^6$ cell (0.199~ms) and the global $N{=}10^6$ cell (2.507~ms)
+are from this paired competitor sweep; the slightly different
+0.197~ms / 2.561~ms values quoted elsewhere
+(Table~\ref{tab:episode_scoped_scaling}) come from the standalone
+scaling harness, and the ${\sim}1\%$ gap is within the run-to-run
+$p99$ envelope of Section~\ref{sec:methodology}.}
 \label{tab:competitor_bench}
 \begin{tabular}{lrrrrrr}
 \toprule
@@ -1790,13 +1806,13 @@ non-dominated by any other row at that $N$.}
 \cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}
  & $p99$ (ms) & hit@15 & $p99$ (ms) & hit@15 & $p99$ (ms) & hit@15 \\
 \midrule
-FAISS Flat (exhaustive)         & 0.179 & \textbf{1.000} & \textbf{0.779} & \textbf{1.000} & 6.642 & \textbf{1.000} \\
+FAISS Flat (exhaustive)         & \textbf{0.179} & \textbf{1.000} & 0.779 & \textbf{1.000} & 6.642 & \textbf{1.000} \\
 FAISS IVF ($n_{\text{probe}}{=}64$) & 0.448 & 0.520 & 0.601 & 0.371 & 1.424 & 0.000 \\
 cuVS CAGRA (\texttt{graph\_degree}=64) & 3.319 & 1.000 & 3.233 & 0.008 & 3.251 & 0.000 \\
 \midrule
 \mars{} Global, FP32 cuBLAS     & 0.474 & 0.828 & 0.670 & 0.793 & \textbf{2.507} & 0.844 \\
-\mars{} Global, FP16 fused      & \textbf{0.280} & 0.828 & 0.655 & 0.793 & 3.731 & 0.844 \\
-\mars{} \textbf{Episode-scoped} & \textbf{0.192} & \textbf{1.000} & \textbf{0.203} & \textbf{1.000} & \textbf{0.199} & \textbf{1.000} \\
+\mars{} Global, FP16 fused      & 0.280 & 0.828 & 0.655 & 0.793 & 3.731 & 0.844 \\
+\mars{} \textbf{Episode-scoped} & 0.192 & \textbf{1.000} & \textbf{0.203} & \textbf{1.000} & \textbf{0.199} & \textbf{1.000} \\
 \bottomrule
 \end{tabular}
 \end{table*}
@@ -1821,10 +1837,13 @@ Three findings emerge (also visible in
 Figure~\ref{fig:competitors}).
 
 \textbf{(1) \mars{} Episode-scoped is Pareto-optimal on the embodied
-contract at every $N$.} It is $33\times$ faster than the only baseline
-that also achieves \texttt{hit@15}=1.0 (FAISS Flat) at $N{=}1$\,M and
-$16\times$ faster than CAGRA --- which has zero recall on this metric
-at that scale. This is the empirical centrepiece of the paper:
+contract at $N{\ge}10^5$.} At $N{=}10^4$ exhaustive FAISS Flat is
+marginally faster at the same perfect recall (0.179 vs.\ 0.192~ms),
+so episode-scope has not yet opened its advantage; from $N{=}10^5$
+onward it dominates every baseline on both axes. It is $33\times$
+faster than the only baseline that also achieves \texttt{hit@15}=1.0
+(FAISS Flat) at $N{=}1$\,M and $16\times$ faster than CAGRA --- which
+has zero recall on this metric at that scale. This is the empirical centrepiece of the paper:
 \emph{when the application can supply an episode handle (track id,
 session id, room id, sub-task id), restricting the kernel to
 episode members converts an $\Theta(N \cdot D)$ cosine sweep into a
@@ -1885,9 +1904,10 @@ ANN-with-extend abstraction.
 \label{sec:engineering}
 
 Real-time systems require iterative profiling and targeted optimization.
-\mars{} went through six pipeline versions before reaching the current
-performance. This section documents the progression for the two most
-challenging benchmarks (AV and robot, both with 1~ms budgets).
+\mars{} went through four optimization rounds before reaching the
+current performance. This section documents the progression for the
+two most challenging benchmarks (AV and robot, both with 1~ms
+budgets).
 
 \begin{table}[ht]
 \centering
@@ -2068,7 +2088,7 @@ $N \leq 50$K on datacenter GPU.}
 \label{tab:feature_comparison}
 \begin{tabular}{l c c c c c c}
 \toprule
-\textbf{System} & \textbf{GPU-res.} & \textbf{Stream} & \textbf{Temporal} & \textbf{Import.} & \textbf{Cross-modal} & \textbf{Sub-ms} \\
+\textbf{System} & \textbf{GPU-res.} & \textbf{Stream} & \textbf{Temporal} & \textbf{Import.\footnotemark} & \textbf{Cross-modal} & \textbf{Sub-ms} \\
 \midrule
 FAISS Flat/IVF   & \ding{51} & \ding{55} & \ding{55} & \ding{55} & \ding{55} & \ding{51} \\
 cuVS CAGRA       & \ding{51} & \ding{55} & \ding{55} & \ding{55} & \ding{55} & \ding{55} \\
@@ -2080,6 +2100,11 @@ ReMEmbR          & \ding{55} & \ding{51} & \ding{55} & \ding{55} & partial   & \
 \bottomrule
 \end{tabular}
 \end{table}
+\footnotetext{Importance-weighted retrieval (boost-on-access, global
+decay) is implemented in the \mars{} API but is \emph{not}
+independently evaluated in this paper
+(Section~\ref{sec:limitations}); the checkmark denotes API support,
+not a validated quality contribution.}
 
 % ══════════════════════════════════════════════════════════════════════
 \section{Limitations}

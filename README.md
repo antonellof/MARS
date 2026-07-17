@@ -8,7 +8,7 @@ native temporal decay and cross-modal bridges.
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Tests](https://img.shields.io/badge/tests-17%2F17%20passing-brightgreen)](tests/test_memory_graph.cpp)
 [![Paper](https://img.shields.io/badge/paper-PDF-red?logo=adobeacrobatreader&logoColor=white)](https://www.fratepietro.com/papers/MARS/main.pdf)
-[![DOI](https://img.shields.io/badge/DOI-10.5281%2Fzenodo.19493869-blue)](https://doi.org/10.5281/zenodo.19493869)
+[![DOI](https://img.shields.io/badge/DOI-10.5281%2Fzenodo.21409007-blue)](https://doi.org/10.5281/zenodo.21409007)
 
 ---
 
@@ -405,8 +405,8 @@ docs/                  Architecture, benchmarks, validation guides
   author    = {Fratepietro, Antonello},
   year      = {2026},
   publisher = {Zenodo},
-  doi       = {10.5281/zenodo.19493869},
-  url       = {https://doi.org/10.5281/zenodo.19493869}
+  doi       = {10.5281/zenodo.21409007},
+  url       = {https://doi.org/10.5281/zenodo.21409007}
 }
 ```
 

@@ -203,7 +203,7 @@ def fig_competitors(data: dict) -> None:
 
     ax_hit.set_xticks(x)
     ax_hit.set_xticklabels([f"N = {l}" for l in N_LABELS])
-    ax_hit.set_ylabel("hit@15 (1.0 = perfect cross-modal recall)")
+    ax_hit.set_ylabel("hit@15 (* = by construction when |ep| < K)")
     ax_hit.set_title("Recall on same-episode TEXT + AUDIO",
                      fontweight="bold", fontsize=11)
     ax_hit.set_ylim(0, 1.18)
@@ -235,7 +235,7 @@ def fig_episode_scoped_scaling(data: dict) -> None:
             label=f"MARS Global (FP32 cuBLAS)  hit@15≈0.83")
     ax.plot(Ns, p99_ep, "D-", color=C_MARS_EP, lw=2.6, markersize=10,
             markeredgecolor="white", markeredgewidth=1.2,
-            label=f"MARS Episode-scoped  hit@15=1.00  (winner)", zorder=5)
+            label=f"MARS Episode-scoped  hit@15=1.00*  (latency winner)", zorder=5)
 
     ax.axhline(1.0, color=C_DEADLINE, ls="--", lw=1.5, alpha=0.85, zorder=1)
     ax.text(8_000, 1.08, "1 ms AV deadline",
@@ -248,10 +248,12 @@ def fig_episode_scoped_scaling(data: dict) -> None:
                     color=C_MARS_EP)
 
     speedup_at_1m = p99_flat[-1] / p99_ep[-1]
-    ax.annotate(f"{speedup_at_1m:.0f}× faster\nthan FAISS Flat\nat N=1 M",
+    ax.annotate(f"{speedup_at_1m:.0f}× vs unfiltered\n"
+                f"FAISS Flat at N=1 M\n"
+                f"(~1.3× vs filtered FAISS)",
                 xy=(1_000_000, p99_ep[-1]),
-                xytext=(300_000, 0.32),
-                fontsize=9.5, fontweight="bold", color=C_MARS_EP, ha="center",
+                xytext=(280_000, 0.38),
+                fontsize=8.5, fontweight="bold", color=C_MARS_EP, ha="center",
                 arrowprops=dict(arrowstyle="->", color=C_MARS_EP, lw=1.5,
                                 shrinkA=2, shrinkB=4))
 
@@ -259,9 +261,9 @@ def fig_episode_scoped_scaling(data: dict) -> None:
     ax.set_yscale("log")
     ax.set_xlabel("Corpus size N (log scale)")
     ax.set_ylabel("Wall-clock p99 (ms, log scale)")
-    ax.set_title("Episode-scoped retrieval is near-flat: 0.20 ms p99 from 10 K to 1 M memories\n"
-                 "Same-hardware comparison on the kids-ball multimodal contract — A100 SXM4 40 GB",
-                 fontweight="bold", fontsize=10.5)
+    ax.set_title("Episode-scoped retrieval is near-flat: ~0.20 ms p99 from 10 K to 1 M\n"
+                 "hit@15=1.0 on scoped path is by construction (|ep|<K); fair comparator is filtered FAISS",
+                 fontweight="bold", fontsize=10)
     ax.set_xlim(7_000, 1_500_000)
     ax.set_ylim(0.1, 14.0)
     ax.set_xticks(Ns)

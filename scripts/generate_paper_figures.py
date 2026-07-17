@@ -239,7 +239,7 @@ def fig_deadline():
     ax.set_yticklabels(demos)
     ax.set_xlabel('Latency (ms)')
     ax.set_title('Deadline Compliance -- All Demos PASS (A100 SXM4 40 GB)\n'
-                 'Episode-scoped delivers a perfect-recall multimodal answer with 80% headroom on the 1 ms AV deadline at N=1M',
+                 'Episode-scoped path: ~200 µs p99 at N=1M (80% headroom on 1 ms AV deadline)',
                  fontweight='bold', fontsize=10.5)
     ax.set_xlim(0, 23)
 

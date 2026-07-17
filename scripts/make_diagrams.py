@@ -1204,8 +1204,8 @@ def make_faiss_comparison():
     ax.set_xlabel("Corpus size on the kids-ball multimodal contract")
     ax.set_ylabel("Single-query p99 latency (ms, log scale)")
     ax.set_title("Same-hardware head-to-head \u2014 A100 SXM4 40GB, D=768, paired RNG seed=2026\n"
-                 "MARS Episode-scoped is Pareto-dominant: faster than every baseline at perfect cross-modal recall",
-                 fontweight="bold", fontsize=11)
+                 "Episode-scoped wins on latency; hit@15=1.0 is by construction (|ep|<K). Fair comparator: filtered FAISS (~1.3×)",
+                 fontweight="bold", fontsize=10.5)
     ax.set_ylim(0.10, 12.0)
     ax.legend(fontsize=9, framealpha=0.95, ncol=2, loc="upper left",
               columnspacing=0.8)

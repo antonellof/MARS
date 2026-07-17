@@ -241,11 +241,13 @@ void l2_normalize_row(float* row, int32_t dim) {
 } // namespace
 
 EmbodiedKidsBallCorpus EmbodiedKidsBallCorpus::make(int32_t n_nodes, int32_t dim,
-                                                    uint32_t seed, int32_t ep_len) {
+                                                    uint32_t seed, int32_t ep_len,
+                                                    KidsBallTimeMode time_mode) {
     EmbodiedKidsBallCorpus out;
     if (n_nodes < 1 || dim < 2 || ep_len < 1)
         return out;
     out.episode_len = ep_len;
+    out.time_mode   = time_mode;
 
     MemoryGraph& g = out.graph;
     g.num_nodes     = n_nodes;
@@ -275,6 +277,7 @@ EmbodiedKidsBallCorpus EmbodiedKidsBallCorpus::make(int32_t n_nodes, int32_t dim
     std::vector<float> proto(dim);
     bool have_proto = false;
     int32_t prev_ep  = -1;
+    const int32_t n_episodes = (n_nodes + ep_len - 1) / ep_len;
 
     for (int32_t i = 0; i < n_nodes; ++i) {
         const int32_t ep   = i / ep_len;
@@ -282,7 +285,13 @@ EmbodiedKidsBallCorpus EmbodiedKidsBallCorpus::make(int32_t n_nodes, int32_t dim
 
         out.episode_ids[i] = ep;
         g.modalities[i]    = KIDS_TEMPLATE[slot % KIDS_EP_LEN];
-        g.timestamps[i]    = float(i) * 0.05f;
+        // Sequential: τ_i = 0.05·i — episode id and recency perfectly correlated.
+        // Interleaved: every episode spans the same global window so decay
+        // cannot proxy episode scope (paper §Evaluation Hardening).
+        if (time_mode == KidsBallTimeMode::Interleaved)
+            g.timestamps[i] = 0.05f * float(slot * n_episodes + ep);
+        else
+            g.timestamps[i] = float(i) * 0.05f;
 
         if (!have_proto || ep != prev_ep) {
             prev_ep = ep;

@@ -89,14 +89,25 @@ enum class RetrievalScope : int32_t { Global = 0, EpisodeScoped = 1 };
 // template repeats cyclically, preserving the 1:3:6 IMAGE:AUDIO:TEXT ratio.
 // ep_len > K (retrieval top-K) makes within-episode ranking a *measured*
 // quantity instead of one guaranteed by construction (|episode| < K).
+//
+// time_mode:
+//   Sequential (default): τ_i = 0.05·i — episode membership and temporal
+//     adjacency are perfectly correlated (same-episode span 0.45 s at
+//     ep_len=10; distractors at N=1M are up to ~50k s older).
+//   Interleaved: τ = 0.05·(slot·n_episodes + ep) — every episode spans
+//     the same global time window, so decay cannot proxy episode scope.
+enum class KidsBallTimeMode : int32_t { Sequential = 0, Interleaved = 1 };
+
 struct EmbodiedKidsBallCorpus {
     MemoryGraph           graph;
     std::vector<int32_t>  episode_ids;  // size == graph.num_nodes after make
     int32_t               episode_len = 10;
+    KidsBallTimeMode      time_mode   = KidsBallTimeMode::Sequential;
 
     // n_nodes >= ep_len recommended so at least one full episode exists.
     static EmbodiedKidsBallCorpus make(int32_t n_nodes, int32_t dim, uint32_t seed = 42,
-                                       int32_t ep_len = 10);
+                                       int32_t ep_len = 10,
+                                       KidsBallTimeMode time_mode = KidsBallTimeMode::Sequential);
 };
 
 #endif // MEMORY_GRAPH_H

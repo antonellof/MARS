@@ -184,8 +184,9 @@ for (int32_t i = start + lane_id; i < end; i += 32) {
    neighbor a unique slot in `frontier_out`
 4. **Score propagation**: BFS score is the max of (parent score × δ_prop)
    and (own similarity × α_bfs), so both proximity to seeds AND direct
-   similarity matter. Defaults: **δ_prop = 0.85** (per-hop attenuation
-   of the parent's relevance) and **α_bfs = 0.8** (cap on raw
+   similarity matter. Defaults: **δ_prop = 0.5** (API default in
+   `RetrievalConfig::bfs_score_decay`; kids-ball harness uses 0.55 —
+   earlier drafts mis-documented 0.85) and **α_bfs = 0.8** (cap on raw
    similarity for purely-graph-discovered nodes — keeps BFS-only
    neighbors from out-ranking direct cosine seeds). See paper
    Algorithm 1 / "Score propagation parameters" for the rationale.

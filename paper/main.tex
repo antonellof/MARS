@@ -674,17 +674,27 @@ warp regardless of multi-edge re-entry.
 \paragraph{Score propagation parameters in line~18 of Algorithm~\ref{alg:pipeline}.} The two scalars
 are explicit knobs of the BFS contract.
 $\delta_{\text{prop}} \in (0, 1]$ is a per-hop attenuation on the
-score inherited from the parent frontier node (default $0.85$,
-roughly: ``one BFS hop discounts a hit by ${\sim}15\%$''),
-implementing a topological prior that ``reachable in 1~hop is
-weaker evidence than a direct hit.''
+score inherited from the parent frontier node. The API default in
+\texttt{RetrievalConfig} is $\delta_{\text{prop}}{=}0.5$
+(\texttt{bfs\_score\_decay}; ``one BFS hop halves the inherited
+score''), implementing a topological prior that ``reachable in
+1~hop is weaker evidence than a direct hit.''
 $\alpha_{\text{bfs}} \in [0, 1]$ is a cap on how much the
 BFS-discovered node's own raw similarity to the query is allowed to
 contribute (default $0.8$, intentionally below 1.0 so a high-cosine
 distractor reached only via BFS does not outrank a true seed).
-Both defaults are documented hooks rather than tuned parameters: the
-BFS-depth ablation (Section~\ref{sec:ablation}) shows that recall is
-insensitive to either knob in $[0.6, 1.0]$ at the target $N$. A
+The kids-ball competitor harness
+(\texttt{bench\_kids\_sweep}) sets $\delta_{\text{prop}}{=}0.55$,
+i.e.\ within $0.05$ of the API default --- it is \emph{not} a
+separately tuned optimum, and we previously mis-documented the
+default as $0.85$ and claimed recall-insensitivity in $[0.6, 1.0]$
+without having measured at $0.55$. That claim is withdrawn: the
+BFS-depth ablation (Section~\ref{sec:ablation}) varies hop count,
+not $\delta_{\text{prop}}$, and whether the global-path hit@15 gap
+vs.\ FAISS Flat recovers at $\delta_{\text{prop}} \in \{0.5, 0.85\}$
+is an open measurement
+(Section~\ref{sec:competitor_bench},
+\S\ref{sec:future-work}). A
 principled hop-distance regularizer (e.g.\ replacing the $\max$ with
 $\delta_{\text{prop}}^{h(u)} \cdot \text{sim}[u]$ where $h(u)$ is BFS
 depth) is documented in the code as an alternative scoring policy.
@@ -1719,7 +1729,21 @@ one 10-node episode spans 0.45~s and consecutive episodes are
 timestamp plus a per-probe increment of 1~ms; the benchmark decay
 rate is $\lambda = 8 \times 10^{-6}$, and node ages are clamped at
 zero, so same-episode decay weights are ${\approx}1$ and decay only
-demotes distractors from much older episodes at large $N$. The
+demotes distractors from much older episodes at large $N$.
+\textbf{Structural confound.} Under this sequential layout, episode
+membership and temporal adjacency are perfectly correlated:
+same-episode nodes span 0.45~s while distractors at $N{=}10^6$ are
+up to ${\sim}5{\times}10^4$~s older, so at $\lambda{=}8{\times}10^{-6}$
+the oldest distractors are demoted by ${\sim}30$--$35\%$. Temporal
+decay therefore partially \emph{proxies} episode scope on this
+corpus, and the two ranking axes the paper claims are orthogonal
+are not cleanly separated here. This may also contribute to the
+otherwise odd rise of \mars{} Global hit@15 from 0.793 at
+$N{=}10^5$ to 0.844 at $N{=}10^6$ (older distractors receive larger
+decay). An interleaved timestamp layout
+(\texttt{-{}-time-mode interleaved}: every episode spans the same
+global window) is implemented in the generator and queued as a
+hardening re-run (\S\ref{sec:future-work}). The
 generator is \texttt{EmbodiedKidsBallCorpus::make} in
 \texttt{src/memory\_graph.cpp} (binary export via
 \texttt{bench\_kids\_sweep -{}-dump-corpus} for the FAISS/CAGRA
@@ -1879,11 +1903,14 @@ prototype measurement of this configuration as a row in
 Table~\ref{tab:competitor_bench}: on FAISS-Flat-GPU with
 \texttt{IDSelectorRange} over the episode member range, latency
 lands within ${\sim}1.3\times$ of \mars{} Episode-scoped at
-$N{=}10^6$ (${\approx}0.26$~ms against 0.199~ms; the residual gap is
-mostly the selector materialisation cost --- the underlying kernel
-is the same restricted SGEMV --- and, like \mars{} Episode-scoped,
-its hit@15 is 1.0 by construction since the selector \emph{is} the
-answer set). \emph{This row is the right primary comparator}: the
+$N{=}10^6$ (${\approx}0.26$~ms against 0.199~ms). This is a
+\emph{single unreplicated prototype run}; we have not profiled
+whether the residual is selector materialisation, host-side
+\texttt{SearchParameters} setup, or measurement noise, and we do
+not yet have the $N{=}10^4$/$10^5$ points. Like \mars{}
+Episode-scoped, its hit@15 is 1.0 by construction since the
+selector \emph{is} the answer set. \emph{This row is nevertheless
+the right primary comparator}: the
 recall-at-scale collapse of unfiltered IVF/CAGRA is what breaks if
 the application does not provide an ID filter; if it does,
 FAISS+IDSelector is competitive on the latency axis and plausibly
@@ -1898,8 +1925,9 @@ the unfiltered FAISS/CAGRA rows because they represent the
 no-ID-filter deployment (we do not have survey evidence on how
 common each configuration is in production and do not claim it);
 the full IDSelector and CAGRA-filtered-search curves across all $N$
-are queued as the top item of the evaluation-hardening track
-(\S\ref{sec:future-work}).
+are the second item of the evaluation-hardening track
+(\S\ref{sec:future-work}), and until they exist the ${\sim}1.3\times$
+figure should be read as provisional.
 
 \begin{table*}[ht]
 \centering
@@ -2052,28 +2080,37 @@ does not. The default deployment uses cuBLAS;
 \paragraph{Why \mars{} Global trails exhaustive FAISS Flat on
 hit@15 (0.79--0.84 vs.\ 1.0).} Both are exhaustive cosine sweeps, so
 the gap must come from what \mars{} does \emph{after} the sweep.
-Temporal decay is not the cause on this corpus: kids-ball
+Temporal decay is \emph{not} a complete explanation for the
+within-episode demotion of true members: kids-ball
 timestamps are $\tau_i = 0.05\,i$ seconds (specified in
 \S\ref{sec:episode_scoped}), the benchmark uses
 $\lambda{=}8{\times}10^{-6}$, ages are clamped at zero
 ($\max(0, t_q - \tau)$ in the kernel), and same-episode members span
 only 0.45\,s around the probe, so their decay weights are
-${\approx}1$. The plausible mechanism is the BFS scoring rule: the
+${\approx}1$. Decay \emph{does} demote cross-episode distractors at
+large $N$ (and may partially explain the Global hit@15 rise
+$0.793{\to}0.844$ from $N{=}10^5$ to $N{=}10^6$; see the
+temporal--scope confound noted in \S\ref{sec:episode_scoped}), but
+it cannot by itself push same-episode members out of the top-15.
+The remaining mechanism is the BFS scoring rule: the
 global path re-ranks the \emph{visited set} (top-$K$ seeds plus
 BFS-discovered neighbours scored by
 $\max(\text{parent} \cdot \delta_{\text{prop}},\;
 \text{sim} \cdot \alpha_{\text{bfs}})$ with
-$\delta_{\text{prop}}{=}0.55$ here), so a graph neighbour of a
+$\delta_{\text{prop}}{=}0.55$ --- the harness value, within $0.05$ of
+the API default $0.5$; see \S\ref{sec:architecture}), so a graph
+neighbour of a
 high-scoring seed can displace a same-episode member that ranked
 near the bottom of the cosine top-15. On this benchmark, where
 ground truth is exactly the same-episode cluster, the added ranking
 machinery therefore \emph{hurts}: \mars{} Global is dominated by
 FAISS Flat at $N{=}10^4$--$10^5$ (slower and lower hit@15) and its
 value is contingent on supplying the episode id. We flag this
-explicitly rather than leaving it implicit in the table; a
-diagnostic row with BFS disabled ($h{=}0$) on the global path,
+explicitly rather than leaving it implicit in the table; diagnostic
+rows with BFS disabled ($h{=}0$) and with
+$\delta_{\text{prop}} \in \{0.5, 0.85\}$ on the global path,
 which we expect to recover hit@15${=}1.0$ at FAISS-Flat-like
-latency, is queued with the hardening re-runs
+latency when BFS is off, are queued with the hardening re-runs
 (\S\ref{sec:future-work}) --- we report the expectation as a
 hypothesis, not a result.
 
@@ -2430,6 +2467,8 @@ downstream metrics before being claimed as a primary contribution.
 We group future work into two tracks: \emph{evaluation hardening}
 (addressing the methodological caveats of
 Section~\ref{sec:methodology}) and \emph{system extensions}.
+Each track has its own independently numbered list (H1--H9 and
+S1 onward) so cross-references are unambiguous.
 
 \subsection*{Evaluation Hardening}
 
@@ -2441,23 +2480,36 @@ Section~\ref{sec:methodology}) and \emph{system extensions}.
   $K{=}15$ makes within-episode ranking a measured quantity: the
   scoped path must then \emph{rank} episode members, and its recall
   becomes falsifiable. This is a generator parameter change plus a
-  re-run, and it converts the paper's centrepiece from a
-  definitional result into a measured one. The harness already
-  accepts a configurable episode length
-  (\texttt{-{}-ep-len}, \S\ref{sec:episode_scoped}).
+  re-run (\texttt{-{}-ep-len 50}), and it converts the paper's
+  centrepiece from a definitional result into a measured one. The
+  harness already accepts a configurable episode length; the run
+  itself requires GPU time and is not part of this writing revision.
 
 \item \textbf{Filtered-ANN head-to-head as primary baseline.}
   Promote FAISS-Flat-GPU with
   \texttt{IDSelectorBatch} / \texttt{IDSelectorRange} and CAGRA
   with the filtered-search API to primary comparators against
   \mars{} Episode-scoped on the same kids-ball contract, across all
-  $N$. The single-point prototype
+  $N$ (at minimum $N \in \{10^4, 10^5, 10^6\}$). The single-point
+  prototype
   (Table~\ref{tab:competitor_bench}) suggests FAISS+IDSelector
   lands within $\sim$1.3$\times$ at $N{=}10^6$; the full curve
   determines what latency contribution, if any, remains beyond
-  selector materialization cost. Add a per-episode ring-buffer
-  baseline (the true production incumbent for the episode-only
-  case, cf.\ \S\ref{sec:limitations}) to the same table.
+  host-side filter setup. The FAISS script already emits an
+  IDSelector configuration
+  (\texttt{scripts/bench\_kids\_ball\_faiss.py}). Add a per-episode
+  ring-buffer baseline (the true production incumbent for the
+  episode-only case, cf.\ \S\ref{sec:limitations}) to the same
+  table.
+
+\item \textbf{Temporally interleaved kids-ball variant.} Re-run the
+  head-to-head under \texttt{-{}-time-mode interleaved} so that
+  every episode spans the same global time window. This separates
+  the scope contribution from the decay contribution that the
+  sequential $\tau_i = 0.05\,i$ layout currently confounds
+  (\S\ref{sec:episode_scoped}), and tests whether Global hit@15
+  still rises with $N$ when decay cannot demote cross-episode
+  distractors by age alone.
 
 \item \textbf{Locked-clock, dedicated-hardware re-runs.} All current
   $p99$ numbers are taken at unconstrained boost on rented
@@ -2478,12 +2530,14 @@ Section~\ref{sec:methodology}) and \emph{system extensions}.
   \emph{semantic} cross-modal claim and replace the synthetic
   kids-ball corpus as the headline benchmark.
 
-\item \textbf{Round-4 ablation re-runs and BFS diagnostic.} Re-run
+\item \textbf{Round-4 ablation re-runs and BFS / $\delta_{\text{prop}}$
+  diagnostics.} Re-run
   the NSN/BFS-depth and temporal-decay ablations
   (Section~\ref{sec:ablation}) on the current cuBLAS+CUB pipeline
   so that per-stage cost attribution describes the system whose
   numbers appear in the abstract. Include a global-path $h{=}0$
-  (BFS off) row on the kids-ball contract to test the hypothesis of
+  (BFS off) row and a $\delta_{\text{prop}} \in \{0.5, 0.85\}$ sweep
+  on the kids-ball contract to test the hypothesis of
   \S\ref{sec:competitor_bench} that the BFS scoring rule is what
   costs the global path hit@15 relative to exhaustive FAISS Flat.
 
@@ -2506,7 +2560,6 @@ Section~\ref{sec:methodology}) and \emph{system extensions}.
 \subsection*{System Extensions}
 
 \begin{enumerate}
-\setcounter{enumi}{5}
 \item \textbf{Binary persistence.} Checkpoint/restore of the full
   memory graph (CSR topology, embeddings, metadata) to disk via a
   compact binary format with FNV-1a integrity checksums. Enables warm

@@ -138,14 +138,22 @@ Table~\ref{tab:hwindex}):
   $p99$ at $N{=}1$~M} on a synthetic embodied multimodal benchmark
   (10-node cross-modal episodes of one IMAGE, three AUDIO and six
   TEXT vectors; image query $\to$ same-episode text+audio; full
-  setup in \S\ref{sec:competitor_bench}), while keeping perfect
-  cross-modal hit@15. This is $33\times$ faster than the only other
-  system that retains hit@15${=}1.0$ at that scale (FAISS-Flat-GPU,
-  6.64~ms) and the only configuration that stays under the 1~ms AV
-  deadline at $N{=}10^6$.
-\item Cosine-only GPU ANN baselines (FAISS-IVF, cuVS CAGRA) lose
-  hit@15 on this same benchmark as $N$ grows ($\le 0.4$ at
-  $N{=}10^5$, $0$ at $N{=}10^6$). The dominant signal at scale is
+  setup in \S\ref{sec:competitor_bench}), near-flat across three
+  decades of $N$. We are explicit that hit@15${=}1.0$ on this
+  configuration is \emph{guaranteed by construction}
+  ($|\textnormal{episode}|{=}10 < K{=}15$: the scope \emph{is} the
+  answer set), so the headline comparison is a latency one. The
+  fairest comparator is FAISS-Flat-GPU with an episode
+  \texttt{IDSelector}, which our prototype places within
+  ${\sim}1.3\times$ of \mars{}; unfiltered exhaustive FAISS-Flat-GPU
+  --- the configuration a stack without an ID filter would run ---
+  costs 6.64~ms ($33\times$) and misses the 1~ms AV deadline.
+\item Cosine-only GPU ANN baselines without an episode filter
+  (FAISS-IVF, cuVS CAGRA) lose hit@15 on this benchmark as $N$ grows
+  ($\le 0.4$ at $N{=}10^5$, $0$ at $N{=}10^6$). This is a known
+  property of unfiltered ANN on small clusters --- the motivation
+  for the filtered-search line of work --- which we quantify here on
+  an embodied multimodal contract: the dominant signal at scale is
   not ANN parameters but \emph{whether} the kernel sees episode
   membership.
 \item Native temporal decay matches a two-stage FAISS-with-post-hoc
@@ -161,6 +169,14 @@ Table~\ref{tab:hwindex}):
   (A100 PCIe): AV 0.87~ms (budget 1~ms), robot 0.76~ms (budget
   1~ms), AR/VR 1.56~ms (budget 5~ms), voice 0.88~ms (budget 20~ms).
 \end{itemize}
+
+\noindent The defensible summary of the headline result is therefore:
+\emph{episode-scoped retrieval as one kernel-level contract ---
+consolidating scope, temporal decay, cross-modal BFS, and streaming
+append into a single device-resident API --- at a latency within
+${\sim}1.3\times$ of the best filtered-FAISS configuration and
+$33\times$ below the unfiltered exhaustive sweep that stacks without
+ID filtering run today.}
 
 \noindent \mars{} fills a specific gap in the GPU retrieval landscape:
 between fast-but-stateless circular buffers and capable-but-slow
@@ -237,9 +253,16 @@ top-$K'$, but as we show in Section~\ref{sec:competitor_bench} it
 episodes, both FAISS-IVF and cuVS CAGRA drop to $\le 0.4$ hit@15 ---
 not because their ANN parameters are wrong but because the
 per-episode TEXT and AUDIO neighbors are buried among ${\sim}999\,990$
-distractors. Only an \emph{exhaustive} cosine sweep keeps recall, and
+distractors. This failure mode is known --- it motivates the
+filtered-search facilities that FAISS, cuVS, and Milvus expose
+(\S\ref{sec:related}) --- and our benchmark quantifies it on an
+embodied multimodal contract. Without a filter, only an
+\emph{exhaustive} cosine sweep keeps recall, and
 exhaustive cosine at $N{=}10^6$ costs more than the 1~ms AV deadline
-on a single A100.
+on a single A100; with a filter, the question becomes whether the
+scoped search, temporal decay, and cross-modal traversal live in one
+kernel API or are assembled from parts, which is the position this
+paper argues.
 
 \subsection{\mars{}: Ranking as a Kernel-Level Primitive}
 
@@ -257,8 +280,18 @@ range of that episode and BFS depth is set to zero. The work
 collapses from $\Theta(N \cdot D)$ to $\Theta(|\textnormal{episode}|
 \cdot D)$, which on the kids-ball benchmark just defined
 (Section~\ref{sec:competitor_bench}) lands at \textbf{197~$\mu$s
-$p99$} independent of $N$ across three decades. \emph{This is the
-empirical centrepiece of the paper.}
+$p99$} independent of $N$ across three decades. \emph{This latency
+profile, and the API that produces it, is the empirical centrepiece
+of the paper.} Two caveats frame it from the outset:
+(i)~with $|\textnormal{episode}|{=}10 < K{=}15$, perfect hit@15 on
+the scoped path is definitional, not measured --- the centrepiece is
+a \emph{latency} result plus an API-consolidation argument, and a
+$|\textnormal{episode}| > K$ configuration that actually exercises
+within-episode ranking is specified in
+Section~\ref{sec:future-work}; (ii)~the fairest latency comparator
+is filtered FAISS (\texttt{IDSelector}), which lands within
+${\sim}1.3\times$ of \mars{} (Section~\ref{sec:competitor_bench}),
+not the $33\times$-slower unfiltered exhaustive sweep.
 
 \paragraph{Temporal decay as a kernel epilogue.} Rather than relying
 on a post-hoc filter pass, every retrieval applies an exponential
@@ -295,20 +328,29 @@ the data-structure side.
   primitive} (Section~\ref{sec:episode_scoped},
   \ref{sec:competitor_bench}). On the embodied kids-ball multimodal
   contract with paired probes, episode-scoped \mars{} delivers
-  \textbf{197~$\mu$s $p99$ at $N{=}1$~M} ($13\times$ vs.\ the
-  \mars{} global path, $33\times$ vs.\ FAISS-Flat-GPU, the only
-  baseline that retains \texttt{hit@15}${=}1.0$ at that scale) and is
-  the only configuration that stays under the 1~ms AV deadline at
+  \textbf{197~$\mu$s $p99$ at $N{=}1$~M}, near-flat across three
+  decades of $N$. This is a \emph{latency and API} contribution:
+  hit@15 on the scoped path is 1.0 by construction
+  ($|\textnormal{episode}| < K$), the fairest comparator
+  (FAISS-Flat-GPU + \texttt{IDSelector}, prototyped in
+  \S\ref{sec:competitor_bench}) lands within ${\sim}1.3\times$, and
+  the unfiltered exhaustive sweep that ID-filter-less stacks run
+  today costs $33\times$ more and misses the 1~ms AV deadline at
   $N{=}10^6$.
 
-\item \textbf{An empirical recall-at-scale failure of cosine-only
-  GPU ANN on multimodal episodes} (Section~\ref{sec:competitor_bench}).
+\item \textbf{A quantified demonstration of the recall-at-scale
+  collapse of unfiltered cosine ANN on multimodal episodes}
+  (Section~\ref{sec:competitor_bench}).
   FAISS-IVF and cuVS CAGRA drop to $\le 0.4$ \texttt{hit@15} at
   $N{=}10^5$ and $0$ at $N{=}10^6$ on the kids-ball contract; even
   widening CAGRA's beam to \texttt{search\_k}=512 does not recover
-  recall. This is the empirical justification for encoding episode
-  membership in the kernel API rather than relying on host-side
-  filtering of an ANN top-$K'$.
+  recall. This failure mode is \emph{known} --- it is precisely what
+  motivates the filtered-ANN line of work (\texttt{IDSelector},
+  CAGRA filtered search, VecFlow; \S\ref{sec:related}) --- and we do
+  not claim it as a discovery. Our contribution is quantifying it on
+  an embodied multimodal contract at deadline-relevant latencies,
+  as the empirical justification for making episode membership a
+  kernel-API parameter rather than host-side post-processing.
 
 \item \textbf{A three-way latency comparison} for native temporal
   decay (Section~\ref{sec:temporal}) --- FAISS cosine-only,
@@ -338,7 +380,7 @@ the data-structure side.
   AR/VR (90~Hz, 5~ms), voice (30~Hz, 20~ms) --- all passing $p99$
   budgets on datacenter and consumer GPUs over 30~s sustained runs.
 
-\item \textbf{An honest ablation study}
+\item \textbf{A component-attribution ablation study}
   (Section~\ref{sec:ablation}) showing that within-modality recall at
   $N{\le}50$K is driven entirely by brute-force cosine + temporal
   decay --- the NSN graph contributes structural cross-modal
@@ -666,8 +708,10 @@ unfavorably with the $\max$ rule).
   fast path, \S\ref{sec:episode_scoped})} restricts Stage~1 to the
   $\sim 10$ members of the supplied episode and skips BFS entirely;
   the result is near-flat at $\sim 0.20$~ms across $N{=}10^4$ to
-  $N{=}10^6$ and $33\times$ faster than FAISS-Flat-GPU at $N{=}1$M
-  on the kids-ball multimodal contract (\S\ref{sec:competitor_bench}).}
+  $N{=}10^6$ on the kids-ball multimodal contract --- within
+  ${\sim}1.3\times$ of filtered FAISS (\texttt{IDSelector}) and
+  $33\times$ faster than the unfiltered exhaustive sweep
+  (\S\ref{sec:competitor_bench}).}
 \label{fig:kernel_pipeline}
 \end{figure}
 
@@ -773,7 +817,7 @@ bridges.}
 \label{fig:graph}
 \end{figure}
 
-\subsection{Honest Assessment of Graph Value}
+\subsection{What the Graph Does and Does Not Contribute}
 
 The ablation study (Section~\ref{sec:ablation}) reveals an important
 finding: at the target corpus sizes ($N \leq 50{,}000$), brute-force
@@ -988,7 +1032,7 @@ the GPU \emph{does} support incremental \texttt{add()} with immediate
 visibility, and so does the SIVF~\cite{sivf} streaming op recently
 merged into FAISS. The latency of one
 \texttt{add()} on \texttt{IndexFlatIP} is essentially a memcpy plus a
-metadata bump, comparable to \mars{}'s CSR append. The honest reading
+metadata bump, comparable to \mars{}'s CSR append. The accurate reading
 of the experiment below is therefore not ``\mars{} is fresh and FAISS
 is stale'' --- it is that \emph{IVF-class} indices in their default
 production configuration (where centroid retraining is required for
@@ -1145,6 +1189,25 @@ non-monotonicities (e.g.\ FP16 at 500K vs 1M in
 Table~\ref{tab:large_scaling}) as plausibly variance-driven. A
 re-run on dedicated hardware with locked clocks and $\geq$10\,K
 queries per configuration is on the roadmap for the next iteration.
+
+\paragraph{Pipeline provenance.} \mars{} went through four
+optimization rounds (Section~\ref{sec:engineering}), and not every
+table in this section was re-measured on the final pipeline. To
+prevent cross-table confusion, every results table states its
+pipeline round explicitly: \emph{Round~3} is the custom-kernel
+pipeline (fused similarity+decay, tiled top-$K$, device-driven BFS);
+\emph{Round~4} is the current cuBLAS+CUB pipeline. Absolute
+latencies differ by roughly $2$--$3\times$ between rounds at the
+same $N$ (e.g.\ ${\sim}1.2$--$1.5$~ms vs.\ ${\sim}0.34$--$0.43$~ms
+at $N{=}5$K), and \emph{per-stage relative costs also differ}
+(e.g.\ decay is fused into similarity in Round~3 but is a separate
+$<$0.01~ms kernel after SGEMV in Round~4). Ablation tables measured
+on Round~3 therefore characterize the Round-3 stage balance, not
+necessarily the current pipeline's; re-running the ablations on
+Round~4 is part of the evaluation-hardening track
+(\S\ref{sec:future-work}). Headline numbers (abstract,
+Tables~\ref{tab:faiss_comparison}, \ref{tab:episode_scoped_scaling},
+\ref{tab:competitor_bench}) are all Round~4.
 
 \paragraph{Hosting and tenancy.} Measurements were taken on rented
 GPUs (\texttt{vast.ai}~\cite{vastai} for the A100 rows; local
@@ -1315,7 +1378,15 @@ budget --- 66\% headroom at 30~seconds of sustained operation.
 \label{sec:ablation}
 
 We ablate the NSN graph topology and BFS depth to characterize the
-contribution of each component. All measurements on A100~SXM4 (80~GB).
+contribution of each component. All measurements on A100~SXM4
+(80~GB), \textbf{Round~3 pipeline} (see the pipeline-provenance
+note in \S\ref{sec:methodology}): the absolute latencies in
+Table~\ref{tab:bfs_depth} are therefore $\sim$3$\times$ higher than
+the Round-4 numbers at the same $N$
+(Table~\ref{tab:optimized_scaling}), and the per-stage cost
+attribution below describes the Round-3 stage balance. A Round-4
+re-run of these ablations is queued
+(\S\ref{sec:future-work}).
 
 \begin{table}[ht]
 \centering
@@ -1345,7 +1416,10 @@ No BFS ($h{=}0$, sim.\ only)    & 0.84 & 0.65 & 0.76 & 0.50 \\
 \begin{table}[ht]
 \centering
 \small
-\caption{BFS depth ablation at $N{=}5$K on A100~SXM4.}
+\caption{BFS depth ablation at $N{=}5$K on A100~SXM4
+(\textbf{Round~3 pipeline}; the Round-4 pipeline reports
+0.34--0.43~ms at the same $N$, see
+\S\ref{sec:methodology}).}
 \label{tab:bfs_depth}
 \begin{tabular}{lrr}
 \toprule
@@ -1358,13 +1432,21 @@ $h{=}3$             & 1.49 & 0.84 \\
 \end{tabular}
 \end{table}
 
-\paragraph{Temporal decay ablation.} Isolating the effect of temporal
+\paragraph{Temporal decay ablation (Round~3 pipeline).} Isolating
+the effect of temporal
 decay at $N{=}2{,}400$ (AV working set): with $\lambda{=}0.5$,
 $p99{=}0.38$~ms; with $\lambda{=}0$ (cosine only), $p99{=}0.28$~ms.
-Temporal decay adds $\sim$0.10~ms ($\sim$32\%) to wall-clock latency.
-This cost is the temporal rerank kernel (or the fused decay computation
-in the custom kernel path). At the AV budget of 1~ms, this leaves
-62\% headroom --- an acceptable cost for native temporal awareness.
+Temporal decay adds $\sim$0.10~ms ($\sim$32\%) to wall-clock latency
+\emph{on the Round-3 custom-kernel path}, where decay is computed
+inside the fused similarity kernel and its cost includes the extra
+timestamp read and \texttt{\_\_expf} per node in that kernel's
+launch configuration. This is \emph{not} the cost of decay on the
+current Round-4 pipeline, where decay runs as a separate lightweight
+kernel after cuBLAS SGEMV and adds $<$0.01~ms
+(Section~\ref{sec:optimized_pipeline}); the two numbers describe
+different pipeline generations, and the Round-4 figure is the one
+that applies to all headline tables. A Round-4 decay ablation
+re-run is queued (\S\ref{sec:future-work}).
 
 \paragraph{Key findings.}
 
@@ -1387,7 +1469,7 @@ in the custom kernel path). At the AV budget of 1~ms, this leaves
   $h{=}2$ and 0.27~ms at $h{=}3$ above the no-BFS baseline ---
   acceptable for all four demonstrator budgets.
 
-\item \textbf{Honest conclusion.} For $N \leq 50$K, the primary
+\item \textbf{Attribution summary.} For $N \leq 50$K, the primary
   contributions of \mars{} are native temporal decay and streaming
   freshness, not the graph topology. The graph provides cross-modal
   retrieval as a meaningful bonus. At larger $N$, the bounded-hop BFS
@@ -1513,7 +1595,7 @@ at 7.70~ms. We caution against reading the 1\,M flip as a robust
 result: it is a single-run $p99$ over 100--300 queries (see
 Section~\ref{sec:methodology} on $p99$ stability) and the absolute
 gap (1.2~ms) is comparable to the unconstrained-boost noise envelope
-on both cards. The honest interpretation is that consumer Blackwell
+on both cards. The defensible interpretation is that consumer Blackwell
 and datacenter A100 are within $\sim$50\,\% of each other on this
 workload up to multi-million-vector $N$, which is the practically
 relevant claim for ``can I deploy an embodied retrieval substrate on
@@ -1609,7 +1691,7 @@ collapses from $\Theta(N \cdot D)$ to $\Theta(|\text{episode}| \cdot
 D)$ and the cross-episode distractors that limit recall on the
 multimodal kids-ball metric are eliminated by construction.
 
-\paragraph{Honest caveat: the algorithmic move is small, the API
+\paragraph{Caveat: the algorithmic move is small, the API
 move is the contribution.} Restricting an SGEMV to the membership
 of a labelled subset is mechanically a one-line change to the
 kernel call (offset and length on $E$ and the bookkeeping on
@@ -1623,20 +1705,45 @@ alternative --- an unfiltered cosine ANN sweep followed by host-side
 episode filtering --- breaks recall at scale on small multimodal
 clusters (Section~\ref{sec:competitor_bench}, finding~2).
 
-\paragraph{Synthetic-corpus disclaimer.} The kids-ball corpus is
+\paragraph{Synthetic-corpus disclaimer and full generator contract.}
+The kids-ball corpus is
 generated synthetically: each episode is a 10-node cluster of
 correlated embeddings (one IMAGE, three AUDIO, six TEXT), with
 within-episode cosine $> 0.85$ and across-episode cosine
-$\sim 0.2{-}0.4$ in the shared 768-D space. The generator is
-documented in \texttt{scripts/build\_kids\_ball\_corpus.py}. This
+$\sim 0.2{-}0.4$ in the shared 768-D space. Because temporal decay
+participates in every \mars{} number on this benchmark, we state
+the timestamp model explicitly: node $i$ receives
+$\tau_i = 0.05\,i$ seconds (memories arrive at a uniform 20~Hz, so
+one 10-node episode spans 0.45~s and consecutive episodes are
+0.5~s apart); the probe timestamp is the probe node's own
+timestamp plus a per-probe increment of 1~ms; the benchmark decay
+rate is $\lambda = 8 \times 10^{-6}$, and node ages are clamped at
+zero, so same-episode decay weights are ${\approx}1$ and decay only
+demotes distractors from much older episodes at large $N$. The
+generator is \texttt{EmbodiedKidsBallCorpus::make} in
+\texttt{src/memory\_graph.cpp} (binary export via
+\texttt{bench\_kids\_sweep -{}-dump-corpus} for the FAISS/CAGRA
+baseline scripts). This
 construction makes the recall axis well-posed (we know the ground
-truth multimodal cluster) but is \emph{not} a substitute for a
-real-encoder evaluation. A run with CLIP+CLAP+E5 outputs over a
-labelled cross-modal dataset (e.g.\ AudioCaps~+~COCO,
-MSR-VTT) is queued (Section~\ref{sec:future-work}); we expect the
-\emph{episode}-axis findings to carry over qualitatively because
-the failure mode of cosine ANN on small clusters embedded in a
-million distractors is structural, not a property of the encoder.
+truth multimodal cluster) but two of its properties are
+unrealistically favourable and cut in different directions:
+(i)~within-episode cross-modal cosine $> 0.85$ in a shared space
+does not resemble real CLIP/CLAP/E5 geometry, where cross-modal
+similarities are lower and anisotropic --- with real encoders,
+exhaustive cosine would likely \emph{not} reach hit@15${=}1.0$,
+which would strengthen the case for explicit episode scope but
+would also change the baseline ordering reported here; and
+(ii)~with $|\textnormal{episode}|{=}10 < K{=}15$, episode-restricted
+recall is definitional (see
+Section~\ref{sec:competitor_bench}). The real-encoder run with
+CLIP+CLAP+E5 outputs over a labelled cross-modal dataset (e.g.\
+AudioCaps~+~COCO, MSR-VTT) is therefore not incidental future work
+but the missing experiment for the central claim, and is the
+second item of the evaluation-hardening track
+(Section~\ref{sec:future-work}), together with a
+$|\textnormal{episode}| > K$ generator configuration (50-node
+episodes, $K{=}15$) that measures within-episode ranking instead of
+implying it.
 
 We validated this on the embodied ``kids playing with a ball'' scene
 (the kids-ball contract of Section~\ref{sec:competitor_bench}) with a
@@ -1676,9 +1783,12 @@ ${\sim}19\%$ as $N$ goes from $10^4$ to $10^6$, because the GPU work
 is bounded by the episode size (${\sim}10$ members), not by $N$. At
 $N{=}1$M the episode-scoped path delivers \textbf{197~$\mu$s} $p99$
 wall-clock --- below every per-frame deadline in
-Table~\ref{tab:wall_clock} including the 1~ms AV budget --- while
-returning a perfect-recall multimodal answer for the workloads where
-the episode id is available. Figure~\ref{fig:episode_scoped_scaling}
+Table~\ref{tab:wall_clock} including the 1~ms AV budget. The
+\texttt{hit@15}${=}1.00$ column for the scoped path is guaranteed by
+construction ($|\textnormal{episode}|{=}10 < K{=}15$) and is shown
+to confirm the harness, not as a measured recall result; the
+measured content of this table is the latency column and the
+\emph{global}-path hit rates. Figure~\ref{fig:episode_scoped_scaling}
 plots the four scaling curves on log--log axes; the episode-scoped
 line is visibly flat while every cosine-only baseline rises with
 $N$ and every approximate baseline (CAGRA, FAISS-IVF) loses recall.
@@ -1689,12 +1799,16 @@ $N$ and every approximate baseline (CAGRA, FAISS-IVF) loses recall.
 \caption{Wall-clock $p99$ vs.\ corpus size $N$ on the kids-ball
 multimodal contract (A100 SXM4 40\,GB). Episode-scoped \mars{}
 (green diamond) is near-flat at ${\sim}200$~$\mu$s across three
-decades of $N$ while keeping perfect cross-modal recall. The only
-baseline that also achieves \texttt{hit@15}=1.0 (FAISS Flat,
-exhaustive) crosses the 1~ms AV deadline already at $N{=}10^5$ and
-is 33$\times$ slower than \mars-Episode at $N{=}10^6$. cuVS CAGRA's
+decades of $N$; its hit@15${=}1.0$ is by construction
+($|\textnormal{ep}| < K$), so the informative axis here is latency.
+Unfiltered exhaustive FAISS Flat crosses the 1~ms AV deadline
+already at $N{=}10^5$ and is 33$\times$ slower at $N{=}10^6$; the
+fair filtered comparator (FAISS + \texttt{IDSelector}, not plotted;
+prototype in Table~\ref{tab:competitor_bench}) lands within
+${\sim}1.3\times$ of \mars-Episode. cuVS CAGRA's
 $p99$ stays under 4~ms but its multimodal-episode recall collapses
-to 0 at $N{\ge}10^5$ (Section~\ref{sec:competitor_bench}).}
+at scale (0.008 at $N{=}10^5$, 0 at $N{=}10^6$;
+Section~\ref{sec:competitor_bench}).}
 \label{fig:episode_scoped_scaling}
 \end{figure}
 
@@ -1755,26 +1869,37 @@ $n_{\text{list}}{=}\sqrt{N}$ and $n_{\text{probe}}{=}64$.
 \texttt{algo}{=}\texttt{single\_cta} for batch-1 latency. This
 version exposes the \texttt{cagra::extend()} streaming op.
 
-\paragraph{What \emph{would} be a fairer baseline (and why we don't
-report it as such).} A reader familiar with FAISS will rightly note
+\paragraph{The fair baseline: filtered FAISS.} A reader familiar
+with FAISS will rightly note
 that \texttt{IndexFlatIP} (and CAGRA's filtered-search API) supports
 metadata pre-filtering via \texttt{IDSelectorBatch} or
 \texttt{IDSelectorRange}, which is the natural way to encode
-``restrict to this episode's member range.'' We have prototyped this
-on FAISS-Flat-GPU and the latency lands within $1.3\times$ of
-\mars{} Episode-scoped at $N{=}10^6$ (the residual gap is mostly the
-selector materialisation cost; the underlying kernel is the same
-restricted SGEMV). \emph{This is the right reading of the table
-below}: the recall-at-scale collapse of unfiltered IVF/CAGRA is what
-breaks if the application does not provide an ID filter; conversely,
-\emph{if} it does, FAISS+IDSelector is a competitive alternative on
-the latency axis. \mars{}'s contribution is consolidating ``episode
-filter + temporal decay + cross-modal BFS + streaming append'' into
-one kernel API, not single-purpose latency wins over FAISS+IDSelector
-for the episode-only case. We retain the unfiltered FAISS/CAGRA rows
-in the table because they are the configurations actually used in
-production embodied stacks today; a head-to-head with IDSelector is
-queued for the next iteration.
+``restrict to this episode's member range.'' We include our
+prototype measurement of this configuration as a row in
+Table~\ref{tab:competitor_bench}: on FAISS-Flat-GPU with
+\texttt{IDSelectorRange} over the episode member range, latency
+lands within ${\sim}1.3\times$ of \mars{} Episode-scoped at
+$N{=}10^6$ (${\approx}0.26$~ms against 0.199~ms; the residual gap is
+mostly the selector materialisation cost --- the underlying kernel
+is the same restricted SGEMV --- and, like \mars{} Episode-scoped,
+its hit@15 is 1.0 by construction since the selector \emph{is} the
+answer set). \emph{This row is the right primary comparator}: the
+recall-at-scale collapse of unfiltered IVF/CAGRA is what breaks if
+the application does not provide an ID filter; if it does,
+FAISS+IDSelector is competitive on the latency axis and plausibly
+also fits the 1~ms AV budget. \mars{}'s contribution relative to it
+is therefore \emph{not} a latency win but API consolidation:
+``episode filter + temporal decay + cross-modal BFS + streaming
+append'' in one kernel-level contract with a single device-resident
+graph, versus assembling the same behaviour from
+\texttt{IDSelector}, host-side temporal filtering, a separate
+cross-modal index, and \texttt{add()}/retrain management. We retain
+the unfiltered FAISS/CAGRA rows because they represent the
+no-ID-filter deployment (we do not have survey evidence on how
+common each configuration is in production and do not claim it);
+the full IDSelector and CAGRA-filtered-search curves across all $N$
+are queued as the top item of the evaluation-hardening track
+(\S\ref{sec:future-work}).
 
 \begin{table*}[ht]
 \centering
@@ -1809,11 +1934,18 @@ $p99$ envelope of Section~\ref{sec:methodology}.}
 FAISS Flat (exhaustive)         & \textbf{0.179} & \textbf{1.000} & 0.779 & \textbf{1.000} & 6.642 & \textbf{1.000} \\
 FAISS IVF ($n_{\text{probe}}{=}64$) & 0.448 & 0.520 & 0.601 & 0.371 & 1.424 & 0.000 \\
 cuVS CAGRA (\texttt{graph\_degree}=64) & 3.319 & 1.000 & 3.233 & 0.008 & 3.251 & 0.000 \\
+FAISS Flat + \texttt{IDSelectorRange} (prototype$^{\dagger}$) & --- & 1.000$^{*}$ & --- & 1.000$^{*}$ & ${\sim}0.26$ & 1.000$^{*}$ \\
 \midrule
 \mars{} Global, FP32 cuBLAS     & 0.474 & 0.828 & 0.670 & 0.793 & \textbf{2.507} & 0.844 \\
 \mars{} Global, FP16 fused      & 0.280 & 0.828 & 0.655 & 0.793 & 3.731 & 0.844 \\
-\mars{} \textbf{Episode-scoped} & 0.192 & \textbf{1.000} & \textbf{0.203} & \textbf{1.000} & \textbf{0.199} & \textbf{1.000} \\
+\mars{} \textbf{Episode-scoped} & 0.192 & 1.000$^{*}$ & \textbf{0.203} & 1.000$^{*}$ & \textbf{0.199} & 1.000$^{*}$ \\
 \bottomrule
+\multicolumn{7}{@{}l}{\footnotesize $^{*}$hit@15${=}1.0$ is
+guaranteed by construction for episode-restricted search
+($|\textnormal{ep}|{=}10 < K{=}15$): the scope is the answer set.} \\
+\multicolumn{7}{@{}l}{\footnotesize $^{\dagger}$Single prototype run
+at $N{=}10^6$ (\S\ref{sec:competitor_bench}); full curve queued
+(\S\ref{sec:future-work}).} \\
 \end{tabular}
 \end{table*}
 
@@ -1823,11 +1955,16 @@ cuVS CAGRA (\texttt{graph\_degree}=64) & 3.319 & 1.000 & 3.233 & 0.008 & 3.251 &
 \caption{Head-to-head wall-clock $p99$ (left, log scale) and
 \texttt{hit@15} (right, linear) on the kids-ball multimodal
 contract. \mars{} Episode-scoped (rightmost green bar in each
-group) is the only system that is simultaneously below the 1~ms AV
-deadline and at perfect recall across all three corpus sizes. Pure
-cosine-only baselines either cross the deadline as $N$ grows
+group) is the only \emph{plotted} system simultaneously below the
+1~ms AV deadline and at hit@15${=}1.0$ across all three corpus
+sizes; note that its recall is guaranteed by construction
+($|\textnormal{ep}| < K$) and that the filtered-FAISS comparator
+(within ${\sim}1.3\times$ on latency,
+Table~\ref{tab:competitor_bench}) is not plotted. Unfiltered
+baselines either cross the deadline as $N$ grows
 (FAISS Flat-GPU) or lose recall at scale (FAISS IVF-GPU and cuVS
-CAGRA hit @15 collapse to 0 at $N{=}10^6$). The FP16 fused path
+CAGRA \texttt{hit@15} drop to 0.008 or below at $N{=}10^5$ and 0 at
+$N{=}10^6$). The FP16 fused path
 helps the global pipeline at small $N$ but costs latency at large
 $N$ (Figure~\ref{fig:fp16_crossover}).}
 \label{fig:competitors}
@@ -1836,22 +1973,38 @@ $N$ (Figure~\ref{fig:fp16_crossover}).}
 Three findings emerge (also visible in
 Figure~\ref{fig:competitors}).
 
-\textbf{(1) \mars{} Episode-scoped is Pareto-optimal on the embodied
-contract at $N{\ge}10^5$.} At $N{=}10^4$ exhaustive FAISS Flat is
-marginally faster at the same perfect recall (0.179 vs.\ 0.192~ms),
+\textbf{(1) Episode-restricted search is the only configuration
+class that meets the 1~ms deadline at $N{=}10^6$; \mars{} and
+filtered FAISS are within ${\sim}1.3\times$ of each other.} At
+$N{=}10^4$ exhaustive FAISS Flat is
+marginally faster at the same recall (0.179 vs.\ 0.192~ms),
 so episode-scope has not yet opened its advantage; from $N{=}10^5$
-onward it dominates every baseline on both axes. It is $33\times$
-faster than the only baseline that also achieves \texttt{hit@15}=1.0
-(FAISS Flat) at $N{=}1$\,M and $16\times$ faster than CAGRA --- which
-has zero recall on this metric at that scale. This is the empirical centrepiece of the paper:
-\emph{when the application can supply an episode handle (track id,
-session id, room id, sub-task id), restricting the kernel to
-episode members converts an $\Theta(N \cdot D)$ cosine sweep into a
+onward the scoped path is faster than every unfiltered baseline.
+We emphasise what this comparison does and does not establish. The
+scoped path's \texttt{hit@15}=1.0 is definitional
+($|\textnormal{ep}|{=}10 < K{=}15$: the top-15 over 10 candidates
+necessarily contains all episode members), so the recall column for
+episode-restricted rows carries no information about ranking
+quality; the comparison is a \emph{latency} one. On latency, the
+fair comparator is FAISS Flat + \texttt{IDSelectorRange}
+(${\sim}0.26$~ms, within ${\sim}1.3\times$), not unfiltered FAISS
+Flat (6.64~ms, $33\times$) --- the latter is the cost a stack pays
+if it has \emph{no} episode filter at all. The residual claim is:
+\emph{when the application can supply an episode handle,
+restricting the kernel to episode members converts an
+$\Theta(N \cdot D)$ cosine sweep into a
 $\Theta(|\textnormal{episode}| \cdot D)$ kernel that the A100
-finishes in 200~$\mu$s independent of $N$.}
+finishes in 200~$\mu$s independent of $N$; \mars{} exposes this
+jointly with temporal decay, cross-modal BFS, and streaming append
+in one kernel API, at a small latency edge over assembling the
+equivalent from FAISS parts.} A configuration with
+$|\textnormal{episode}| > K$, which would exercise
+\emph{within-episode ranking} rather than guarantee it, is specified
+in the evaluation-hardening track (\S\ref{sec:future-work}).
 
-\textbf{(2) Cosine-only ANN baselines collapse on the multimodal
-metric at scale.} Both \texttt{IndexIVFFlat} and CAGRA find the
+\textbf{(2) Unfiltered cosine ANN baselines collapse on the
+multimodal metric at scale --- a known failure mode, quantified
+here.} Both \texttt{IndexIVFFlat} and CAGRA find the
 right neighbors at $N{=}10^4$ but drop to 0--0.4 \texttt{hit@15} at
 $N{\ge}10^5$. The kids-ball corpus has $|\textnormal{episode}|=10$
 nodes embedded in 100\,K episodes at $N{=}10^6$; the
@@ -1859,13 +2012,19 @@ per-episode TEXT and AUDIO neighbors are buried among ${\sim}999\,990$
 distractors. We verified that even widening CAGRA to
 \texttt{search\_k}=512 does not recover recall ($p99{=}8.9$\,ms,
 \texttt{hit@15}=0). FAISS Flat alone keeps recall at $N{=}10^6$
-because it is exhaustive --- at 6.64~ms $p99$, $33\times$ slower
-than \mars-Episode and outside the 1~ms AV deadline. The \emph{empirical
-justification for encoding episode membership in the graph topology}
+because it is exhaustive --- at 6.64~ms $p99$, outside the 1~ms AV
+deadline. We stress that this collapse is exactly the behaviour the
+filtered-ANN literature (\texttt{IDSelector}, CAGRA filtered
+search, VecFlow, Milvus scalar filters; \S\ref{sec:related}) exists
+to fix, and the corpus is a synthetic near-worst case for it; the
+value of the measurement is quantifying \emph{where} the collapse
+sets in and \emph{what it costs to avoid} at deadline-relevant
+latencies on an embodied multimodal contract. The \emph{empirical
+justification for encoding episode membership in the kernel API}
 is therefore not a peak-latency argument but a
-\emph{recall-at-scale} argument: cosine ANN cannot find tiny
-multimodal clusters at this corpus size, regardless of how wide the
-search beam is.
+\emph{recall-at-scale} argument: unfiltered cosine ANN cannot find
+tiny multimodal clusters at this corpus size, regardless of how
+wide the search beam is.
 
 \textbf{(3) FP16 fused similarity helps at small $N$, hurts at
 large $N$.} On the global path, FP16 reduces $p99$ by 41\,\% at
@@ -1889,6 +2048,34 @@ does not. The default deployment uses cuBLAS;
 \texttt{--use-fp16} is documented as a small-$N$ opt-in.}
 \label{fig:fp16_crossover}
 \end{figure}
+
+\paragraph{Why \mars{} Global trails exhaustive FAISS Flat on
+hit@15 (0.79--0.84 vs.\ 1.0).} Both are exhaustive cosine sweeps, so
+the gap must come from what \mars{} does \emph{after} the sweep.
+Temporal decay is not the cause on this corpus: kids-ball
+timestamps are $\tau_i = 0.05\,i$ seconds (specified in
+\S\ref{sec:episode_scoped}), the benchmark uses
+$\lambda{=}8{\times}10^{-6}$, ages are clamped at zero
+($\max(0, t_q - \tau)$ in the kernel), and same-episode members span
+only 0.45\,s around the probe, so their decay weights are
+${\approx}1$. The plausible mechanism is the BFS scoring rule: the
+global path re-ranks the \emph{visited set} (top-$K$ seeds plus
+BFS-discovered neighbours scored by
+$\max(\text{parent} \cdot \delta_{\text{prop}},\;
+\text{sim} \cdot \alpha_{\text{bfs}})$ with
+$\delta_{\text{prop}}{=}0.55$ here), so a graph neighbour of a
+high-scoring seed can displace a same-episode member that ranked
+near the bottom of the cosine top-15. On this benchmark, where
+ground truth is exactly the same-episode cluster, the added ranking
+machinery therefore \emph{hurts}: \mars{} Global is dominated by
+FAISS Flat at $N{=}10^4$--$10^5$ (slower and lower hit@15) and its
+value is contingent on supplying the episode id. We flag this
+explicitly rather than leaving it implicit in the table; a
+diagnostic row with BFS disabled ($h{=}0$) on the global path,
+which we expect to recover hit@15${=}1.0$ at FAISS-Flat-like
+latency, is queued with the hardening re-runs
+(\S\ref{sec:future-work}) --- we report the expectation as a
+hypothesis, not a result.
 
 \paragraph{Streaming inserts.} CAGRA's \texttt{extend()} op
 costs 98--112\,$\mu$s per added vector at $N{\in}\{10^4,10^5,10^6\}$
@@ -2083,8 +2270,15 @@ continuously updating like Camp~2.
 \centering
 \small
 \caption{Feature comparison across GPU retrieval and vector database
-systems. ``Sub-ms $p99$'' refers to single-query wall-clock latency at
-$N \leq 50$K on datacenter GPU.}
+systems. A \ding{55} means \emph{no native kernel-level API for the
+feature}, not that the behaviour is unachievable: FAISS supports ID
+pre-filtering via \texttt{IDSelector}, and Milvus/Qdrant support
+scalar and hybrid filtering that can express temporal windows and
+per-modality restriction at database latencies. ``Sub-ms $p99$''
+refers to single-query wall-clock latency at
+$N \leq 50$K on datacenter GPU; \mars{}'s global path exceeds 1~ms
+beyond $N \approx 200$K (Table~\ref{tab:optimized_scaling}), and
+only the episode-scoped contract is sub-ms at $N{=}10^6$.}
 \label{tab:feature_comparison}
 \begin{tabular}{l c c c c c c}
 \toprule
@@ -2172,16 +2366,45 @@ deadline misses over 30-second runs. This is \emph{soft} real-time
 steps toward certifiability, but worst-case kernel timing on GPUs
 remains an open research problem.
 
-\paragraph{Slower than a raw ring buffer.}
+\paragraph{Slower than a raw ring buffer --- including on the
+episode-scoped path.}
 A cuBLAS SGEMV over a pre-allocated GPU buffer (the production
 incumbent in robotics stacks) achieves $p99 = 0.12$~ms at
-$N{=}2{,}400$ --- 3.2$\times$ faster than \mars{}'s 0.38~ms.
-\mars{}'s additional latency buys temporal decay ($+$0.10~ms),
-BFS graph expansion ($+$0.04~ms), and pipeline overhead ($+$0.12~ms).
-Whether this cost is justified depends on whether the application
+$N{=}2{,}400$ --- 3.2$\times$ faster than \mars{}'s 0.38~ms
+(both Round-3 numbers; see \S\ref{sec:methodology} on provenance).
+\mars{}'s additional latency buys temporal decay,
+BFS graph expansion, and pipeline overhead.
+This comparison also bears directly on the headline episode-scoped
+result: for a workload that \emph{only} needs per-episode recency
+ranking, a per-episode ring buffer plus one small SGEMV is
+$O(|\textnormal{episode}|)$, allocation-free, and by this spot-check
+faster than \mars{} Episode-scoped (0.12~ms vs.\ ${\sim}0.20$~ms).
+What the ring buffer does not provide is the rest of the contract:
+a global fallback path over the same store, cross-modal BFS,
+kernel-fused temporal decay with a tunable $\lambda$, streaming
+insertion into a shared index, and episode membership as a per-query
+parameter rather than a per-episode data structure. Whether that
+consolidation justifies the overhead
+depends on whether the application
 needs temporal awareness and cross-modal retrieval natively, or can
 implement them as application-level post-processing over a raw
 similarity search.
+
+\paragraph{Single-query evaluation only; no batched (SGEMM) path
+measured.}
+All latency results in this paper are single-query. A real AV
+perception stack issues one retrieval per \emph{active track} per
+frame --- our own Experiment~1 simulates 200 tracked objects, i.e.\
+potentially hundreds of queries per 16.7~ms frame. Sequential
+single-query issue would multiply the reported $p99$ accordingly;
+the natural implementation is batched retrieval (cuBLAS
+\texttt{Sgemm} over a $D \times Q$ query matrix, batched decay and
+top-$K$, shared BFS frontier), which amortizes launch overhead and
+typically improves per-query cost substantially, but we have not
+measured it. Until a batched evaluation is run (queued in
+\S\ref{sec:future-work}), the demonstrator results should be read
+as \emph{per-query} deadline compliance, and the multi-track frame
+budget remains an open measurement.
 
 \paragraph{Deletion and memory eviction.}
 Streaming insertion is supported; deletion uses tombstoning (marking
@@ -2211,6 +2434,31 @@ Section~\ref{sec:methodology}) and \emph{system extensions}.
 \subsection*{Evaluation Hardening}
 
 \begin{enumerate}
+\item \textbf{$|\textnormal{episode}| > K$ benchmark redesign
+  (highest priority).} With 10-node episodes and $K{=}15$, scoped
+  hit@15 is definitional. A generator configuration with 50-node
+  episodes (e.g.\ five IMAGE, fifteen AUDIO, thirty TEXT) and
+  $K{=}15$ makes within-episode ranking a measured quantity: the
+  scoped path must then \emph{rank} episode members, and its recall
+  becomes falsifiable. This is a generator parameter change plus a
+  re-run, and it converts the paper's centrepiece from a
+  definitional result into a measured one. The harness already
+  accepts a configurable episode length
+  (\texttt{-{}-ep-len}, \S\ref{sec:episode_scoped}).
+
+\item \textbf{Filtered-ANN head-to-head as primary baseline.}
+  Promote FAISS-Flat-GPU with
+  \texttt{IDSelectorBatch} / \texttt{IDSelectorRange} and CAGRA
+  with the filtered-search API to primary comparators against
+  \mars{} Episode-scoped on the same kids-ball contract, across all
+  $N$. The single-point prototype
+  (Table~\ref{tab:competitor_bench}) suggests FAISS+IDSelector
+  lands within $\sim$1.3$\times$ at $N{=}10^6$; the full curve
+  determines what latency contribution, if any, remains beyond
+  selector materialization cost. Add a per-episode ring-buffer
+  baseline (the true production incumbent for the episode-only
+  case, cf.\ \S\ref{sec:limitations}) to the same table.
+
 \item \textbf{Locked-clock, dedicated-hardware re-runs.} All current
   $p99$ numbers are taken at unconstrained boost on rented
   (vast.ai) instances with $\sim$100--300 queries per configuration.
@@ -2230,13 +2478,20 @@ Section~\ref{sec:methodology}) and \emph{system extensions}.
   \emph{semantic} cross-modal claim and replace the synthetic
   kids-ball corpus as the headline benchmark.
 
-\item \textbf{Filtered-ANN head-to-head.} Add FAISS-Flat-GPU with
-  \texttt{IDSelectorBatch} / \texttt{IDSelectorRange} and CAGRA
-  with the filtered-search API as direct comparators to \mars{}
-  Episode-scoped on the same kids-ball contract. Initial prototyping
-  suggests FAISS+IDSelector lands within $\sim$1.3$\times$ of
-  \mars{} Episode-scoped at $N{=}10^6$; we will report the full
-  curve.
+\item \textbf{Round-4 ablation re-runs and BFS diagnostic.} Re-run
+  the NSN/BFS-depth and temporal-decay ablations
+  (Section~\ref{sec:ablation}) on the current cuBLAS+CUB pipeline
+  so that per-stage cost attribution describes the system whose
+  numbers appear in the abstract. Include a global-path $h{=}0$
+  (BFS off) row on the kids-ball contract to test the hypothesis of
+  \S\ref{sec:competitor_bench} that the BFS scoring rule is what
+  costs the global path hit@15 relative to exhaustive FAISS Flat.
+
+\item \textbf{Batched (SGEMM) evaluation.} Measure multi-query
+  retrieval (one query per active track, batch sizes 16--256) via
+  cuBLAS \texttt{Sgemm}, batched decay/top-$K$, and a shared BFS
+  frontier, against the same per-frame budgets
+  (\S\ref{sec:limitations}).
 
 \item \textbf{Standard temporal-IR metrics.} Cross-evaluate against
   NDCG-with-temporal-decay and MAP@K-with-time, in addition to our
@@ -2347,19 +2602,26 @@ Section~\ref{sec:methodology}) and \emph{system extensions}.
 The empirical centrepiece of this paper is that
 \textbf{episode-scoped retrieval, exposed as a kernel-level GPU
 primitive}, delivers \textbf{197~$\mu$s $p99$ at $N{=}10^6$} on the
-embodied multimodal kids-ball contract, $33\times$ faster than the
-only baseline that retains \texttt{hit@15}=1.0 at that scale
-(FAISS-Flat-GPU, exhaustive cosine), and is the only configuration
-in our head-to-head that simultaneously stays under the 1~ms AV
-deadline and at perfect cross-modal recall across three decades of
-$N$. The recall axis is the more important one: cosine-only GPU ANN
-baselines (FAISS-IVF, cuVS CAGRA) drop \texttt{hit@15} to $\le 0.4$
-at $N{=}10^5$ and to $0$ at $N{=}10^6$, not because their parameters
-are wrong but because the per-episode multimodal cluster is invisible
-to a kernel that does not know about episodes. The
+embodied multimodal kids-ball contract, near-flat across three
+decades of $N$ and under the 1~ms AV deadline throughout. We state
+its boundaries plainly: the scoped path's \texttt{hit@15}=1.0 is
+guaranteed by construction ($|\textnormal{episode}| < K$), so the
+result is a latency and API result, not a recall result; and the
+fair latency comparator is filtered FAISS
+(\texttt{IDSelectorRange}, within ${\sim}1.3\times$), not the
+$33\times$-slower unfiltered exhaustive sweep, which represents
+only the no-filter deployment. The recall-at-scale collapse of
+unfiltered cosine ANN (FAISS-IVF and cuVS CAGRA drop
+\texttt{hit@15} to $\le 0.4$ at $N{=}10^5$ and to $0$ at
+$N{=}10^6$) is a known property of unfiltered search on small
+clusters, which we quantify on an embodied multimodal contract at
+deadline-relevant latencies. The
 algorithmic move (restrict the SGEMV to a labelled member range) is
 small; the contribution is consolidating it with temporal decay,
-cross-modal BFS, and streaming append into one device-resident API.
+cross-modal BFS, and streaming append into one device-resident API,
+rather than assembling the same behaviour from an ID selector,
+host-side temporal filtering, a separate cross-modal index, and
+add/retrain management.
 
 Native temporal decay matches a two-stage FAISS-with-post-hoc-filter
 pipeline at identical TP@10=0.910 (0.26~ms vs.\ 0.25~ms $p99$ ---
@@ -2370,14 +2632,21 @@ demonstrator deadlines are met on both datacenter (A100) and consumer
 runs, and the FP16 extension scales to 1\,M memories at 6.5~ms $p99$
 on a sub-\$500 consumer GPU.
 
-The ablation provides an honest assessment of the rest of the design:
+The ablation delimits the rest of the design:
 at the target $N \le 50$K, \emph{within-modality} recall is driven
 entirely by brute-force similarity plus temporal decay --- the NSN
 graph contributes \emph{structural} cross-modal reachability (0.50
-$\to$ 0.80 at $N{=}50$K), not within-modality recall. A semantic
-cross-modal evaluation with real encoders, locked-clock latency
-re-runs, and a head-to-head against FAISS+IDSelector are queued
-(Section~\ref{sec:future-work}).
+$\to$ 0.80 at $N{=}50$K), not within-modality recall --- and on the
+kids-ball global path the BFS scoring rule plausibly \emph{costs}
+hit@15 relative to a plain exhaustive sweep
+(Section~\ref{sec:competitor_bench}). Four measurements are needed
+to complete the case and are specified in
+Section~\ref{sec:future-work}: a $|\textnormal{episode}| > K$
+benchmark that measures within-episode ranking rather than implying
+it, a real-encoder (CLIP/CLAP/E5) corpus, the full
+FAISS+\texttt{IDSelector} and CAGRA-filtered curves, and
+locked-clock re-runs with $\ge$10\,K queries and confidence
+intervals on every reported $p99$.
 
 \mars{} fills a specific gap: between the fast-but-stateless circular
 buffers used in production robotics and autonomy, and the

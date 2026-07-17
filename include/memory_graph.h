@@ -81,15 +81,22 @@ HostEpisodeCSR build_episode_csr(const std::vector<int32_t>& episode_ids,
 enum class RetrievalScope : int32_t { Global = 0, EpisodeScoped = 1 };
 
 // ─── Embodied “kids playing with ball” multimodal corpus ─────────────
-// Fixed episode template (10 nodes): repeating cycle scales to arbitrary N.
+// Episode template (default 10 nodes): repeating cycle scales to arbitrary N.
 // Modalities follow the embodied mapping (RGB→IMAGE, mic/IMU→AUDIO, ASR/state→TEXT).
 // episode_ids[i] is the episode index for node i (same episode shares one latent prototype).
+//
+// ep_len parameterizes the episode size. For ep_len > 10 the 10-slot modality
+// template repeats cyclically, preserving the 1:3:6 IMAGE:AUDIO:TEXT ratio.
+// ep_len > K (retrieval top-K) makes within-episode ranking a *measured*
+// quantity instead of one guaranteed by construction (|episode| < K).
 struct EmbodiedKidsBallCorpus {
     MemoryGraph           graph;
     std::vector<int32_t>  episode_ids;  // size == graph.num_nodes after make
+    int32_t               episode_len = 10;
 
-    // n_nodes >= 10 recommended so at least one full episode exists.
-    static EmbodiedKidsBallCorpus make(int32_t n_nodes, int32_t dim, uint32_t seed = 42);
+    // n_nodes >= ep_len recommended so at least one full episode exists.
+    static EmbodiedKidsBallCorpus make(int32_t n_nodes, int32_t dim, uint32_t seed = 42,
+                                       int32_t ep_len = 10);
 };
 
 #endif // MEMORY_GRAPH_H

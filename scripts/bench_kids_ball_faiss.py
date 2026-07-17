@@ -126,6 +126,90 @@ def run_flat(emb: np.ndarray, mod: np.ndarray, epi: np.ndarray, img_idx: np.ndar
     }
 
 
+def run_flat_idselector(emb: np.ndarray, mod: np.ndarray, epi: np.ndarray,
+                        img_idx: np.ndarray, num_queries: int, top_k: int,
+                        seed: int) -> dict:
+    """Episode-scoped FAISS baseline: Flat index + IDSelectorRange over the
+    query's episode member range. This is the *fair* comparator to MARS
+    RetrievalScope::EpisodeScoped (paper §Head-to-Head): the same restricted
+    sweep, expressed through FAISS's filtered-search API. Kids-ball episode
+    member ids are contiguous by construction (node i belongs to episode
+    i // ep_len), so IDSelectorRange applies directly.
+
+    Note: hit@15 is 1.0 by construction whenever the episode size < top_k;
+    the informative output of this configuration is latency (including
+    per-query selector/params setup, which is part of the cost of encoding
+    scope host-side rather than as a kernel parameter).
+    """
+    N, D = emb.shape
+    rng = np.random.RandomState(seed)
+    qix = rng.choice(img_idx, size=num_queries, replace=True)
+    queries = emb[qix].astype(np.float32)
+
+    # Precompute contiguous [lo, hi) member range per episode.
+    ep_lo: dict = {}
+    ep_hi: dict = {}
+    for i, e in enumerate(epi.tolist()):
+        if e not in ep_lo:
+            ep_lo[e] = i
+        ep_hi[e] = i + 1
+
+    res = faiss.StandardGpuResources()
+    index_flat = faiss.IndexFlatIP(D)
+    gpu_index = faiss.index_cpu_to_gpu(res, 0, index_flat)
+    gpu_index.add(emb)
+
+    used_gpu = True
+    cpu_index = None
+
+    def search_scoped(index, q, lo, hi):
+        sel = faiss.IDSelectorRange(lo, hi)
+        params = faiss.SearchParameters()
+        params.sel = sel
+        return index.search(q, top_k, params=params)
+
+    # Warm-up + capability probe: some FAISS GPU builds do not accept
+    # SearchParameters.sel; fall back to CPU Flat and record it.
+    try:
+        ep0 = int(epi[qix[0]])
+        search_scoped(gpu_index, queries[:1], ep_lo[ep0], ep_hi[ep0])
+    except (RuntimeError, AttributeError):
+        used_gpu = False
+        cpu_index = faiss.IndexFlatIP(D)
+        cpu_index.add(emb)
+
+    index = gpu_index if used_gpu else cpu_index
+    lats: list = []
+    hits_15 = 0
+    for i in range(len(queries)):
+        ep = int(epi[qix[i]])
+        lo, hi = ep_lo[ep], ep_hi[ep]
+        q = queries[i : i + 1]
+        t0 = time.perf_counter()
+        _, I = search_scoped(index, q, lo, hi)
+        t1 = time.perf_counter()
+        lats.append((t1 - t0) * 1000.0)
+        if episode_cross_modal_hit(mod, epi, I[0], ep, 15):
+            hits_15 += 1
+
+    return {
+        "method": "faiss_flat_idselector_range_episode_scoped",
+        "device": "gpu" if used_gpu else "cpu_fallback",
+        "N": int(N),
+        "D": int(D),
+        "top_k": top_k,
+        "num_queries": num_queries,
+        "p50_ms": percentile_ms(lats, 50),
+        "p99_ms": percentile_ms(lats, 99),
+        "mean_ms": float(np.mean(lats)),
+        "max_ms": float(np.max(lats)),
+        "episode_cross_modal_hit_rate_top15": hits_15 / max(1, num_queries),
+        "note": "hit@15 is by construction 1.0 when episode size < top_k; "
+                "latency is the informative axis. cpu_fallback means this "
+                "FAISS build rejects SearchParameters.sel on GPU indexes.",
+    }
+
+
 def run_ivf(emb: np.ndarray, mod: np.ndarray, epi: np.ndarray, img_idx: np.ndarray,
             num_queries: int, search_k: int, seed: int) -> dict | None:
     N, D = emb.shape
@@ -224,6 +308,8 @@ def main():
     }
     out["configurations"].append(
         run_flat(emb, mod, epi, img_idx, args.queries, search_k, args.seed))
+    out["configurations"].append(
+        run_flat_idselector(emb, mod, epi, img_idx, args.queries, 15, args.seed))
     ivf = run_ivf(emb, mod, epi, img_idx, args.queries, search_k, args.seed)
     if ivf:
         out["configurations"].append(ivf)

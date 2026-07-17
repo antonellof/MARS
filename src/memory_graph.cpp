@@ -210,7 +210,9 @@ size_t MemoryGraph::device_bytes() const {
 // ═══════════════════════════════════════════════════════════════════════
 //  Embodied scene: kids playing with ball (multimodal, repeating episodes)
 //
-//  Design lock — one episode = KIDS_EP_LEN memories, monotonic timestamps.
+//  Design lock — one episode = ep_len memories (default KIDS_EP_LEN = 10),
+//  monotonic timestamps. ep_len > top-K makes within-episode ranking a
+//  measured quantity (see paper §Evaluation Hardening).
 //  Template slots (logical → Modality):
 //    0 wide RGB      IMAGE   1 IMU window    AUDIO   2 bounce mic    AUDIO
 //    3 ASR fragment  TEXT    4 ball flight   IMAGE   5 FSM state     TEXT
@@ -239,10 +241,11 @@ void l2_normalize_row(float* row, int32_t dim) {
 } // namespace
 
 EmbodiedKidsBallCorpus EmbodiedKidsBallCorpus::make(int32_t n_nodes, int32_t dim,
-                                                    uint32_t seed) {
+                                                    uint32_t seed, int32_t ep_len) {
     EmbodiedKidsBallCorpus out;
-    if (n_nodes < 1 || dim < 2)
+    if (n_nodes < 1 || dim < 2 || ep_len < 1)
         return out;
+    out.episode_len = ep_len;
 
     MemoryGraph& g = out.graph;
     g.num_nodes     = n_nodes;
@@ -256,8 +259,12 @@ EmbodiedKidsBallCorpus EmbodiedKidsBallCorpus::make(int32_t n_nodes, int32_t dim
     std::normal_distribution<float> N01(0.0f, 1.0f);
 
     // Unit-norm direction per template slot (reproducible from seed).
-    std::vector<std::vector<float>> slot_dir(KIDS_EP_LEN, std::vector<float>(dim));
-    for (int32_t s = 0; s < KIDS_EP_LEN; ++s) {
+    // For ep_len > 10 the modality template repeats cyclically (1:3:6
+    // IMAGE:AUDIO:TEXT ratio preserved) but each slot keeps a distinct
+    // embedding direction so within-episode ranking is non-degenerate.
+    std::vector<std::vector<float>> slot_dir(static_cast<size_t>(ep_len),
+                                             std::vector<float>(dim));
+    for (int32_t s = 0; s < ep_len; ++s) {
         std::mt19937 roff(seed + 0x9E3779B9u * (uint32_t(s) + 1u));
         std::normal_distribution<float> Ns(0.0f, 1.0f);
         for (int32_t d = 0; d < dim; ++d)
@@ -270,11 +277,11 @@ EmbodiedKidsBallCorpus EmbodiedKidsBallCorpus::make(int32_t n_nodes, int32_t dim
     int32_t prev_ep  = -1;
 
     for (int32_t i = 0; i < n_nodes; ++i) {
-        const int32_t ep   = i / KIDS_EP_LEN;
-        const int32_t slot = i % KIDS_EP_LEN;
+        const int32_t ep   = i / ep_len;
+        const int32_t slot = i % ep_len;
 
         out.episode_ids[i] = ep;
-        g.modalities[i]    = KIDS_TEMPLATE[slot];
+        g.modalities[i]    = KIDS_TEMPLATE[slot % KIDS_EP_LEN];
         g.timestamps[i]    = float(i) * 0.05f;
 
         if (!have_proto || ep != prev_ep) {

@@ -12,6 +12,12 @@
 //    ./bench_kids_sweep [out.json]
 //    ./bench_kids_sweep --dump-corpus path.bin [--dump-n 5000] [out.json]
 //
+//  Episode size (all modes):
+//    --ep-len L        Nodes per episode (default 10). Set L > top-K (15),
+//                      e.g. --ep-len 50, so episode-scoped hit@15 measures
+//                      within-episode ranking instead of being guaranteed
+//                      by construction (|episode| < K).
+//
 //  Iteration / coarse grid (saves one JSON per boost + SUMMARY):
 //    ./bench_kids_sweep --boost-grid 0,0.15,0.25,0.35,0.5 --iterate-n 10000 \
 //        --iterate-steps-dir results/iteration_steps/my_run --iterate-probes 256
@@ -150,7 +156,8 @@ std::vector<float> parse_boost_list(const char* s) {
 int run_boost_iterate_mode(const std::vector<float>& boosts, int32_t grid_n, int32_t grid_probes,
                            const char* steps_dir, int32_t dim, int32_t top_k, int32_t max_results_host,
                            int32_t query_ctx_max_k, uint32_t corpus_seed, double wall_ms_penalty,
-                           bool use_fp16 = false, bool use_cuda_graph = false) {
+                           bool use_fp16 = false, bool use_cuda_graph = false,
+                           int32_t ep_len = 10) {
     if (boosts.empty()) {
         std::fprintf(stderr, "--boost-grid: empty list\n");
         return 1;
@@ -164,7 +171,7 @@ int run_boost_iterate_mode(const std::vector<float>& boosts, int32_t grid_n, int
     }
 
     auto t_build0 = std::chrono::high_resolution_clock::now();
-    EmbodiedKidsBallCorpus corp = EmbodiedKidsBallCorpus::make(grid_n, dim, corpus_seed);
+    EmbodiedKidsBallCorpus corp = EmbodiedKidsBallCorpus::make(grid_n, dim, corpus_seed, ep_len);
     MemoryGraph& g = corp.graph;
     g.build_nsn_edges(6, 0.15);
     auto t_build1 = std::chrono::high_resolution_clock::now();
@@ -274,6 +281,7 @@ int run_boost_iterate_mode(const std::vector<float>& boosts, int32_t grid_n, int
         std::fprintf(fo, "  \"step\": \"global_episode_boost\",\n");
         std::fprintf(fo, "  \"episode_same_boost\": %.6f,\n", double(boost));
         std::fprintf(fo, "  \"N\": %d,\n", grid_n);
+        std::fprintf(fo, "  \"episode_len\": %d,\n", ep_len);
         std::fprintf(fo, "  \"num_probes\": %d,\n", grid_probes);
         std::fprintf(fo, "  \"build_ms\": %.3f,\n", build_ms);
         std::fprintf(fo, "  \"wall_p99_ms\": %.4f,\n", rec.wall_p99);
@@ -364,6 +372,7 @@ int run_boost_iterate_mode(const std::vector<float>& boosts, int32_t grid_n, int
         std::fprintf(fo, "{\n");
         std::fprintf(fo, "  \"step\": \"episode_scoped_no_bfs\",\n");
         std::fprintf(fo, "  \"N\": %d,\n", grid_n);
+        std::fprintf(fo, "  \"episode_len\": %d,\n", ep_len);
         std::fprintf(fo, "  \"num_probes\": %d,\n", grid_probes);
         std::fprintf(fo, "  \"build_ms\": %.3f,\n", build_ms);
         std::fprintf(fo, "  \"wall_p99_ms\": %.4f,\n", rec.wall_p99);
@@ -416,6 +425,7 @@ int run_boost_iterate_mode(const std::vector<float>& boosts, int32_t grid_n, int
     std::fprintf(fs, "  \"tool\": \"mars-kids-boost-iterate\",\n");
     std::fprintf(fs, "  \"version\": \"1.4\",\n");
     std::fprintf(fs, "  \"iterate_n\": %d,\n", grid_n);
+    std::fprintf(fs, "  \"episode_len\": %d,\n", ep_len);
     std::fprintf(fs, "  \"iterate_probes\": %d,\n", grid_probes);
     std::fprintf(fs, "  \"corpus_seed\": %u,\n", corpus_seed);
     std::fprintf(fs, "  \"use_fp16\": %s,\n", use_fp16 ? "true" : "false");
@@ -517,6 +527,7 @@ int main(int argc, char** argv) {
     double       iterate_wall_ms_penalty = 0.0;
     bool         iterate_use_fp16       = false;
     bool         iterate_use_cuda_graph = false;
+    int32_t      ep_len                 = 10;   // --ep-len: >TOP_K measures within-episode ranking
 
     const BenchVariant variants[] = {
         {"global_baseline", RetrievalScope::Global, 0.0f},
@@ -528,8 +539,12 @@ int main(int argc, char** argv) {
     if (argc >= 4 && std::strcmp(argv[1], "--dump-only") == 0) {
         const char* bin_path = argv[2];
         const int32_t N      = std::max(10, std::atoi(argv[3]));
-        const int32_t dim    = (argc >= 5) ? std::max(2, std::atoi(argv[4])) : DIM;
-        EmbodiedKidsBallCorpus corp = EmbodiedKidsBallCorpus::make(N, dim, CORPUS_SEED);
+        const int32_t dim    = (argc >= 5 && argv[4][0] != '-') ? std::max(2, std::atoi(argv[4])) : DIM;
+        int32_t dump_ep_len  = 10;
+        for (int i = 4; i + 1 < argc; ++i)
+            if (std::strcmp(argv[i], "--ep-len") == 0)
+                dump_ep_len = std::max(1, std::atoi(argv[i + 1]));
+        EmbodiedKidsBallCorpus corp = EmbodiedKidsBallCorpus::make(N, dim, CORPUS_SEED, dump_ep_len);
         std::fprintf(stderr, "Kids-ball corpus dump-only: N=%d D=%d -> %s\n",
                      N, dim, bin_path);
         write_corpus_bin(bin_path, corp.graph, corp.episode_ids);
@@ -552,6 +567,8 @@ int main(int argc, char** argv) {
         } else if (std::strcmp(argv[i], "--iterate-wall-ms-penalty") == 0 && i + 1 < argc) {
             iterate_wall_ms_penalty = std::strtod(argv[++i], nullptr);
             if (iterate_wall_ms_penalty < 0.0) iterate_wall_ms_penalty = 0.0;
+        } else if (std::strcmp(argv[i], "--ep-len") == 0 && i + 1 < argc) {
+            ep_len = std::max(1, std::atoi(argv[++i]));
         } else if (std::strcmp(argv[i], "--use-fp16") == 0) {
             iterate_use_fp16 = true;
         } else if (std::strcmp(argv[i], "--use-cuda-graph") == 0) {
@@ -576,7 +593,7 @@ int main(int argc, char** argv) {
         return run_boost_iterate_mode(bl, iterate_n, iterate_probes, sd, DIM, TOP_K,
                                       MAX_RESULTS_HOST, QUERY_CTX_MAX_K, CORPUS_SEED,
                                       iterate_wall_ms_penalty,
-                                      iterate_use_fp16, iterate_use_cuda_graph);
+                                      iterate_use_fp16, iterate_use_cuda_graph, ep_len);
     }
 
     std::vector<std::vector<SweepRow>> rows_by_variant;
@@ -586,7 +603,7 @@ int main(int argc, char** argv) {
         if (N < 10) continue;
 
         auto t_build0 = std::chrono::high_resolution_clock::now();
-        EmbodiedKidsBallCorpus corp = EmbodiedKidsBallCorpus::make(N, DIM, CORPUS_SEED);
+        EmbodiedKidsBallCorpus corp = EmbodiedKidsBallCorpus::make(N, DIM, CORPUS_SEED, ep_len);
         MemoryGraph& g = corp.graph;
         g.build_nsn_edges(6, 0.15);
         auto t_build1 = std::chrono::high_resolution_clock::now();
@@ -715,6 +732,7 @@ int main(int argc, char** argv) {
     std::fprintf(fo, "  \"max_results_returned\": %d,\n", MAX_RESULTS_HOST);
     std::fprintf(fo, "  \"num_probes_per_n\": %d,\n", NUM_PROBES);
     std::fprintf(fo, "  \"corpus_seed\": %u,\n", CORPUS_SEED);
+    std::fprintf(fo, "  \"episode_len\": %d,\n", ep_len);
     std::fprintf(fo, "  \"variants\": [\n");
     for (size_t vi = 0; vi < sizeof(variants) / sizeof(variants[0]); ++vi) {
         const BenchVariant& bv = variants[vi];

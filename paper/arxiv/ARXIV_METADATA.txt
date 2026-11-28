@@ -1,0 +1,16 @@
+Title:
+MARS (Memory for Autonomous Real-Time Systems): Episode-Scoped GPU Retrieval for Real-Time Embodied AI with Native Temporal Decay and Cross-Modal Bridges
+
+Authors:
+Antonello Fratepietro
+
+Primary category: cs.LG
+Cross-list: cs.DC, cs.IR
+
+License: CC BY 4.0 (matches the Zenodo record)
+
+Comments:
+32 pages, 8 figures, 16 tables. Code and raw results: https://github.com/antonellof/MARS
+
+Abstract:
+Real-time embodied systems (autonomous vehicles, humanoid robots, AR/VR headsets, voice agents) query a short-lived multimodal memory at sensor rate, 30 to 1000 Hz, under millisecond budgets. GPU vector-search libraries such as FAISS and cuVS rank by similarity over the whole corpus, and the application adds scope and recency by filtering on the host. We describe MARS (Memory for Autonomous Real-time Systems), a GPU-resident store whose query API takes an episode scope, an exponential temporal decay applied before top-K selection, and an optional bounded BFS over a graph with cross-modal bridges. On a synthetic multimodal benchmark of 10-node episodes, episode-scoped retrieval runs at 0.17 to 0.20 ms p99 for N from 10^4 to 10^6 on one A100. Its hit rate is 1.0 by construction, because the episode is smaller than K, so this is a latency result. Unfiltered exhaustive FAISS costs 6.6 ms at N=10^6, and unfiltered IVF and CAGRA lose the episode at N >= 10^5. Filtered FAISS is the fair comparator, and we do not yet have a valid measurement of it. On the unscoped path MARS is 1.5 to 1.7 times slower than FAISS Flat at N <= 2x10^4 and at parity at 5x10^4, and on the episode benchmark its BFS re-ranking lowers hit@15 to between 0.79 and 0.88, against 1.0 for plain exhaustive search. Four demonstrators (AV at 60 Hz, robot at 1 kHz, AR/VR at 90 Hz, voice at 30 Hz) meet their p99 budgets with no deadline misses in 15 to 30 s runs. An ablation finds no measurable effect of the graph on recall or on cross-modal diversity at N <= 5x10^4. We state what is not yet measured: insertion is host-side only, all corpora are synthetic, and several comparisons need re-runs. Code and raw results are public.

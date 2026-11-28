@@ -70,3 +70,6 @@ demos/av_visual/preview_*.png
 # ─── Temporary files ───
 *.tmp
 tests/run_tests
+
+# arXiv bundle staging copy (the .tar.gz is the artefact)
+paper/arxiv/src/

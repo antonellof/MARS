@@ -204,12 +204,12 @@ def fig_competitors(data: dict) -> None:
     ax_hit.set_xticks(x)
     ax_hit.set_xticklabels([f"N = {l}" for l in N_LABELS])
     ax_hit.set_ylabel("hit@15 (* = by construction when |ep| < K)")
-    ax_hit.set_title("Recall on same-episode TEXT + AUDIO",
+    ax_hit.set_title("hit@15 on same-episode TEXT + AUDIO",
                      fontweight="bold", fontsize=11)
     ax_hit.set_ylim(0, 1.18)
     ax_hit.axhline(1.0, color=C_GRAY, ls=":", lw=0.9, alpha=0.6, zorder=1)
 
-    fig.suptitle("MARS vs. FAISS-GPU 1.14.1 vs. cuVS CAGRA 26.04 — A100 SXM4 40 GB, D=768, kids-ball corpus, paired RNG",
+    fig.suptitle("MARS, FAISS-GPU 1.14.1 and cuVS CAGRA 26.04 (unfiltered) on the kids-ball corpus, A100 SXM4 40 GB, D=768",
                  fontsize=11.5, fontweight="bold", y=1.02)
     fig.tight_layout()
     save(fig, "fig_competitors")
@@ -228,14 +228,14 @@ def fig_episode_scoped_scaling(data: dict) -> None:
     p99_cagra  = [data["cuvs_cagra_gpu_cosine_only"][n]["p99"] for n in N_KEYS]
 
     ax.plot(Ns, p99_flat, "o-",  color=C_FAISS_FLAT, lw=1.8, markersize=7,
-            label=f"FAISS Flat-GPU (exhaustive)  hit@15=1.00")
+            label=f"FAISS Flat-GPU (exhaustive, unfiltered)  hit@15=1.00")
     ax.plot(Ns, p99_cagra, "s-", color=C_CAGRA, lw=1.6, markersize=7,
-            label=f"cuVS CAGRA (graph ANN)  hit@15 collapses")
+            label=f"cuVS CAGRA (graph ANN, unfiltered)  hit@15: 1.00, 0.01, 0.00")
     ax.plot(Ns, p99_global, "^-", color=C_MARS_FP32, lw=1.8, markersize=7,
             label=f"MARS Global (FP32 cuBLAS)  hit@15≈0.83")
     ax.plot(Ns, p99_ep, "D-", color=C_MARS_EP, lw=2.6, markersize=10,
             markeredgecolor="white", markeredgewidth=1.2,
-            label=f"MARS Episode-scoped  hit@15=1.00*  (latency winner)", zorder=5)
+            label=f"MARS Episode-scoped  hit@15=1.00* (by construction)", zorder=5)
 
     ax.axhline(1.0, color=C_DEADLINE, ls="--", lw=1.5, alpha=0.85, zorder=1)
     ax.text(8_000, 1.08, "1 ms AV deadline",
@@ -249,8 +249,7 @@ def fig_episode_scoped_scaling(data: dict) -> None:
 
     speedup_at_1m = p99_flat[-1] / p99_ep[-1]
     ax.annotate(f"{speedup_at_1m:.0f}× vs unfiltered\n"
-                f"FAISS Flat at N=1 M\n"
-                f"(~1.3× vs filtered FAISS)",
+                f"FAISS Flat at N=1 M",
                 xy=(1_000_000, p99_ep[-1]),
                 xytext=(280_000, 0.38),
                 fontsize=8.5, fontweight="bold", color=C_MARS_EP, ha="center",
@@ -261,8 +260,8 @@ def fig_episode_scoped_scaling(data: dict) -> None:
     ax.set_yscale("log")
     ax.set_xlabel("Corpus size N (log scale)")
     ax.set_ylabel("Wall-clock p99 (ms, log scale)")
-    ax.set_title("Episode-scoped retrieval is near-flat: ~0.20 ms p99 from 10 K to 1 M\n"
-                 "hit@15=1.0 on scoped path is by construction (|ep|<K); fair comparator is filtered FAISS",
+    ax.set_title("Episode-scoped retrieval: about 0.20 ms p99 from 10 K to 1 M\n"
+                 "(no filtered baseline measured; scoped hit@15=1.0 is by construction)",
                  fontweight="bold", fontsize=10)
     ax.set_xlim(7_000, 1_500_000)
     ax.set_ylim(0.1, 14.0)
@@ -310,8 +309,8 @@ def fig_fp16_crossover(data: dict) -> None:
     ax.set_xticks(x)
     ax.set_xticklabels([f"N = {l}" for l in N_LABELS])
     ax.set_ylabel("Wall-clock p99 (ms)")
-    ax.set_title("FP16 fused vs. cuBLAS Sgemv — FP16 wins at small N, loses at large N\n"
-                 "(cuBLAS exploits Tensor-Core paths the hand-fused kernel cannot match)",
+    ax.set_title("FP16 fused kernel vs. FP32 cuBLAS Sgemv on the kids-ball global path\n"
+                 "(A100 SXM4 40 GB, wall-clock p99)",
                  fontweight="bold", fontsize=10.5)
     ax.set_ylim(0, max(p99_fp32 + p99_fp16) * 1.30)
     ax.legend(loc="upper left", framealpha=0.95, edgecolor="none", fontsize=9.5)

@@ -1,5 +1,12 @@
 # Architecture Deep Dive
 
+> **Where this file and the paper differ, the paper is right.** The
+> November 2026 revision of `paper/main.tex` re-checked every claim
+> against `results/` and the code: no device-side streaming insert
+> exists yet, the graph ablation shows no quality effect, the
+> filtered-FAISS comparison is missing, and the Tensor-Core explanation
+> for the FP16 crossover is unsupported.
+
 This document explains the internal design of MARS: the CSR data layout,
 the Neural Shortcut Network topology, the **episode CSR member
 structure** that powers the episode-scoped fast path, and the CUDA

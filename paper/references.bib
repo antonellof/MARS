@@ -1,5 +1,5 @@
 % ============================================================================
-%  references.bib — MARS: Memory for Autonomous Real-time Systems
+%  references.bib: MARS (Memory for Autonomous Real-Time Systems)
 %  Bibliography for main.tex
 % ============================================================================
 
@@ -107,24 +107,24 @@
   year    = {2000}
 }
 
-@article{waymo2020,
-  author  = {Sun, Pei and Kretzschmar, Henrik and Dotiwalla, Xerxes and Chouard, Aurelien and Patnaik, Vijaysai and Tsui, Paul and Guo, James and Zhou, Yin and Chai, Yuning and Caine, Benjamin and others},
-  title   = {Scalability in Perception for Autonomous Driving: {Waymo} Open Dataset},
-  journal = {Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)},
-  year    = {2020},
-  pages   = {2446--2454}
+@inproceedings{waymo2020,
+  author    = {Sun, Pei and Kretzschmar, Henrik and Dotiwalla, Xerxes and Chouard, Aurelien and Patnaik, Vijaysai and Tsui, Paul and Guo, James and Zhou, Yin and Chai, Yuning and Caine, Benjamin and others},
+  title     = {Scalability in Perception for Autonomous Driving: {Waymo} Open Dataset},
+  booktitle = {Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)},
+  year      = {2020},
+  pages     = {2443--2451}
 }
 
 @misc{atlasctrl,
   author       = {{Boston Dynamics}},
-  title        = {Atlas whole-body control and the next generation of humanoid robots},
+  title        = {Atlas Humanoid Robot},
   year         = {2024},
   howpublished = {\url{https://bostondynamics.com/atlas/}}
 }
 
 @misc{visionpro,
   author       = {{Apple Inc.}},
-  title        = {Apple Vision Pro: spatial computing display and perception pipeline},
+  title        = {Apple Vision Pro},
   year         = {2024},
   howpublished = {\url{https://www.apple.com/apple-vision-pro/}}
 }
@@ -198,7 +198,8 @@
 }
 
 @article{bang,
-  author  = {Venkatasubba, Karthik and Khan, Saim and others},
+  author  = {Venkatasubba, Karthik and Khan, Saim and Singh, Somesh and
+             Simhadri, Harsha Vardhan and Vedurada, Jyothi},
   title   = {{BANG}: Billion-Scale Approximate Nearest Neighbour Search
              Using a Single {GPU}},
   journal = {IEEE Transactions on Big Data},
@@ -210,32 +211,29 @@
 }
 
 @article{sivf,
-  author  = {Li, Zhi and others},
-  title   = {{SIVF}: {GPU}-Accelerated {IVF} Index with Streaming Updates
-             for Real-Time Vector Analytics},
+  author  = {Zhao, Dongfang},
+  title   = {{SIVF}: {GPU}-Resident {IVF} Index for Streaming Vector Search},
   journal = {arXiv preprint arXiv:2601.11808},
   year    = {2026}
 }
 
 @misc{cuflat,
   author       = {Faroz, Salman},
-  title        = {Cuflat: Custom {CUDA} Kernel for Faster Search than
-                  {FAISS-GPU} and {cuVS} on Compact Datasets},
-  year         = {2025},
-  howpublished = {\url{https://github.com/stsfaroz/cuflat}}
+  title        = {cuflat},
+  howpublished = {\url{https://github.com/stsfaroz/cuflat}},
+  note         = {GitHub repository}
 }
 
-@article{milvus,
-  author  = {Wang, Jianguo and Yi, Xiaomeng and Guo, Rentong and Jin, Hai
-             and Xu, Peng and Li, Shengjun and Wang, Xiangyu and Guo, Xiangzhou
-             and Li, Chengming and Xu, Xiaohai and others},
-  title   = {Milvus: A Purpose-Built Vector Data Management System},
-  journal = {Proceedings of the ACM on Management of Data (SIGMOD)},
-  volume  = {1},
-  number  = {2},
-  pages   = {1--22},
-  year    = {2021},
-  doi     = {10.1145/3448016.3457550}
+@inproceedings{milvus,
+  author    = {Wang, Jianguo and Yi, Xiaomeng and Guo, Rentong and Jin, Hai
+               and Xu, Peng and Li, Shengjun and Wang, Xiangyu and Guo, Xiangzhou
+               and Li, Chengming and Xu, Xiaohai and others},
+  title     = {Milvus: A Purpose-Built Vector Data Management System},
+  booktitle = {Proceedings of the 2021 International Conference on
+               Management of Data (SIGMOD)},
+  pages     = {2614--2627},
+  year      = {2021},
+  doi       = {10.1145/3448016.3457550}
 }
 
 @misc{pinecone,
@@ -246,43 +244,50 @@
 }
 
 @misc{qdrant,
-  author       = {Generall, Andrey and others},
+  author       = {{Qdrant Team}},
   title        = {Qdrant: High-Performance Vector Search Engine},
   year         = {2025},
   howpublished = {\url{https://qdrant.tech/}}
 }
 
-@misc{nvblox,
-  author       = {{NVIDIA}},
-  title        = {nvblox: {GPU}-accelerated 3{D} reconstruction and mapping
-                  for robotics},
-  year         = {2025},
-  howpublished = {\url{https://github.com/nvidia-isaac/nvblox}}
+@inproceedings{nvblox,
+  author    = {Millane, Alexander and others},
+  title     = {nvblox: {GPU}-Accelerated Incremental Signed Distance Field
+               Mapping},
+  booktitle = {IEEE International Conference on Robotics and Automation
+               (ICRA)},
+  pages     = {2698--2705},
+  year      = {2024},
+  note      = {arXiv:2311.00626}
 }
 
-@misc{cuVSLAM,
-  author       = {{NVIDIA}},
-  title        = {{cuVSLAM}: {CUDA}-accelerated Visual {SLAM} for
-                  {Isaac ROS}},
-  year         = {2025},
-  howpublished = {\url{https://github.com/NVIDIA-ISAAC-ROS/isaac_ros_visual_slam}}
+@article{cuVSLAM,
+  author  = {Korovko, Alexander and others},
+  title   = {{cuVSLAM}: {CUDA} accelerated visual odometry and mapping},
+  journal = {arXiv preprint arXiv:2506.04359},
+  year    = {2025}
 }
 
-@misc{remembr,
-  author       = {{NVIDIA}},
-  title        = {{ReMEmbR}: Long-Context Robotic Memory Recall via
-                  Vision-Language Models},
-  year         = {2024},
-  howpublished = {\url{https://nvidia-isaac-ros.github.io/repositories_and_packages/isaac_ros_remembr/}}
+@article{remembr,
+  author  = {Anwar, Abrar and Welsh, John and Biswas, Joydeep and
+             Pouya, Soha and Chang, Yan},
+  title   = {{ReMEmbR}: Building and Reasoning Over Long-Horizon
+             Spatio-Temporal Memory for Robot Navigation},
+  journal = {arXiv preprint arXiv:2409.13682},
+  year    = {2024}
 }
 
-@inproceedings{svfusion,
-  author    = {Peng, Yuchen and Yang, Dingyu and Xie, Zhongle and Sun, Ji
-               and Shou, Lidan},
-  title     = {{SVFusion}: A {CPU-GPU} Co-Processing Architecture for
-               Large-Scale Real-Time Vector Search},
-  booktitle = {arXiv preprint arXiv:2601.08528},
-  year      = {2026}
+@article{svfusion,
+  author  = {Peng, Yuchen and Yang, Dingyu and Xie, Zhongle and Sun, Ji
+             and Shou, Lidan and Chen, Ke and Chen, Gang},
+  title   = {{SVFusion}: A {CPU-GPU} Co-Processing Architecture for
+             Large-Scale Real-Time Vector Search},
+  journal = {Proceedings of the VLDB Endowment},
+  volume  = {19},
+  number  = {5},
+  pages   = {1074--1087},
+  year    = {2026},
+  doi     = {10.14778/3796195.3796216}
 }
 
 @article{calderon2024xerozerox,
@@ -291,40 +296,41 @@
   title     = {{XeroZerox}: Analysis and Optimization of {GPU} Memory
                Management for High-Integrity Autonomous Systems},
   journal   = {IEEE Access},
+  volume    = {12},
+  pages     = {77141--77155},
   year      = {2024},
   doi       = {10.1109/ACCESS.2024.3406893}
 }
 
-% ─── 2025–2026 landscape: filtered-ANNS, quantized GPU ANN, and embodied memory ───
+% ─── 2025-2026 landscape: filtered-ANNS, quantized GPU ANN, and embodied memory ───
 
 @article{vecflow,
-  author  = {Wei, Jingyi and others},
+  author  = {Xi, Jingyi and Mo, Chenghao and Karsin, Benjamin and
+             Chirkin, Artem and Li, Mingqin and Zhang, Minjia},
   title   = {{VecFlow}: A High-Performance Vector Data Management System for
              Filtered-Search on {GPUs}},
-  journal = {arXiv preprint arXiv:2506.00812},
-  year    = {2026},
-  note    = {Persistent kernels for streaming small-batch filtered ANN at
-             5\,M QPS @ 90\% recall on A100.}
+  journal = {Proceedings of the ACM on Management of Data},
+  volume  = {3},
+  number  = {4},
+  year    = {2025},
+  doi     = {10.1145/3749189}
 }
 
 @article{ivf_rabitq_gpu,
-  author  = {Shi, Jifan and Gao, Jianyang and others},
+  author  = {Shi, Jifan and Gao, Jianyang and Xia, James and
+             Feh{\'e}r, Tam{\'a}s B{\'e}la and Long, Cheng},
   title   = {{GPU}-Native Approximate Nearest Neighbor Search with
              {IVF-RaBitQ}: Fast Index Build and Search},
   journal = {arXiv preprint arXiv:2602.23999},
-  year    = {2026},
-  note    = {1-bit quantized GPU IVF integrated into NVIDIA cuVS;
-             2.2$\times$ QPS over CAGRA at recall 0.95.}
+  year    = {2026}
 }
 
-@inproceedings{cagra_extend,
-  author    = {Nolet, Corey and Wang, Yuhao and others},
-  title     = {Incremental Index Updates in {CUDA-ANN-Graph} ({CAGRA}):
-               The {extend()} Operation},
-  booktitle = {RAPIDS cuVS 24.08 release notes},
-  year      = {2024},
-  note      = {Supports adding new vectors to an existing CAGRA index;
-               recall stable up to ${\sim}20\%$ new vectors per dataset.}
+@misc{cagra_extend,
+  author       = {{RAPIDS cuVS contributors}},
+  title        = {{CAGRA} new vector addition ({cuVS} pull request 151,
+                  released in {cuVS} 24.08)},
+  year         = {2024},
+  howpublished = {\url{https://github.com/rapidsai/cuvs/pull/151}}
 }
 
 @misc{rt_cache,
@@ -335,9 +341,7 @@
   eprint        = {2505.09040},
   archivePrefix = {arXiv},
   primaryClass  = {cs.RO},
-  note          = {Hierarchical sub-second retrieval over million-scale
-                   image--action vector memory; replays multi-step
-                   trajectories.}
+  note          = {Published at IEEE-RAS Humanoids 2025}
 }
 
 @misc{robomemory,
@@ -350,10 +354,7 @@
   year          = {2025},
   eprint        = {2508.01415},
   archivePrefix = {arXiv},
-  primaryClass  = {cs.RO},
-  note          = {Spatial / Temporal / Episodic / Semantic memory
-                   modules over Qwen2.5-VL on A100; +26.5\% success on
-                   EmbodiedBench.}
+  primaryClass  = {cs.RO}
 }
 
 @misc{mem_pi06,
@@ -369,10 +370,7 @@
   year          = {2026},
   eprint        = {2603.03596},
   archivePrefix = {arXiv},
-  primaryClass  = {cs.RO},
-  note          = {Mixed-modal short- (video) plus long-horizon
-                   (language) memory integrated with the $\pi_{0.6}$
-                   VLA on H100.}
+  primaryClass  = {cs.RO}
 }
 
 @misc{egomem,
@@ -382,10 +380,7 @@
   year          = {2025},
   eprint        = {2509.11914},
   archivePrefix = {arXiv},
-  primaryClass  = {cs.AI},
-  note          = {Real-time audiovisual user recognition /
-                   personalisation for native full-duplex omnimodal
-                   chatbots.}
+  primaryClass  = {cs.AI}
 }
 
 @article{fantasy_gpudirect,
@@ -393,7 +388,5 @@
   title   = {{Fantasy}: Efficient Large-scale Vector Search on {GPU}
              Clusters with {GPUDirect Async}},
   journal = {arXiv preprint arXiv:2512.02278},
-  year    = {2025},
-  note    = {Pipelines vector search and inter-GPU RDMA via IBGDA;
-             targets distributed billion-scale ANN.}
+  year    = {2025}
 }

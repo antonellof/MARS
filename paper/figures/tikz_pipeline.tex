@@ -107,7 +107,7 @@
       at (5.95, -1.85)
       {Global @ N=10K: \textbf{0.44\,ms} (FP32 default) {\itshape or} \textbf{0.28\,ms} (--use-fp16)
         $\cdot$ Episode-scoped @ N=10K..1M: \textbf{$\sim$0.20\,ms (near-flat)}\\[1pt]
-       Episode-scoped $\sim$0.20\,ms near-flat to N=1M --- within $\sim$1.3$\times$ of filtered FAISS; 33$\times$ vs unfiltered Flat (kids-ball, A100 SXM4)};
+       Unfiltered FAISS Flat at N=1M: 6.64\,ms, 33$\times$ the episode-scoped path (kids-ball, A100 SXM4)};
 
 \end{tikzpicture}
 \end{document}

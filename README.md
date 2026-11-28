@@ -8,154 +8,130 @@ native temporal decay and cross-modal bridges.
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Tests](https://img.shields.io/badge/tests-17%2F17%20passing-brightgreen)](tests/test_memory_graph.cpp)
 [![Paper](https://img.shields.io/badge/paper-PDF-red?logo=adobeacrobatreader&logoColor=white)](https://www.fratepietro.com/papers/MARS/main.pdf)
-[![DOI](https://img.shields.io/badge/DOI-10.5281%2Fzenodo.21409007-blue)](https://doi.org/10.5281/zenodo.21409007)
+[![DOI](https://img.shields.io/badge/DOI-10.5281%2Fzenodo.24622392-blue)](https://doi.org/10.5281/zenodo.24622392)
 
 ---
 
 ## The problem
 
 A child's ball rolls into the road from behind a parked van. Vision
-sees only the ball. But 600 ms earlier, the vehicle's microphones
-captured children's voices from that direction — a memory that raises
-the prior that a child may follow. The useful memory is 600 ms old,
-from a different modality, and low in cosine similarity compared to
-irrelevant alternatives. No ranking by similarity alone can surface it.
+sees only the ball. But 600 ms earlier the vehicle's microphones picked
+up children's voices from that direction. If that memory can be
+retrieved now, it raises the prior that a child will follow.
 
-Embodied perception stacks already know more than "find me the
-nearest vector." They carry an active **track id**, a **dialogue
-session**, an **AR room**, or a **robot sub-task** — the right answer
-almost always lives inside that *episode*. Existing GPU vector search
-libraries (FAISS, cuVS) expose only the global cosine contract, so
-applications post-filter the top-K' on the host. We show that this
-breaks recall at scale: at N=1M with 10-node multimodal episodes,
-both FAISS-IVF and cuVS CAGRA collapse to `hit@15 ≤ 0.4` because the
-per-episode TEXT/AUDIO neighbors are buried among ~999 990 distractors.
+Embodied perception stacks usually know more than "find the nearest
+vector". They carry an active track id, a dialogue session, an AR room
+or a robot sub-task, and the answer almost always lies inside that
+*episode*. GPU vector-search libraries (FAISS, cuVS) rank by similarity
+over the whole index, and the application adds scope and recency with
+an ID filter or by post-processing on the host.
 
-MARS treats **scope, time, and cross-modal connectivity** as
-first-class kernel-level controls rather than as host-side
-post-processing.
+MARS puts scope, temporal decay and an optional cross-modal graph
+traversal into one GPU-side query call.
 
-| Signal | Without MARS | With MARS |
-|--------|--------------|-----------|
-| **Episode scope** | Host post-filter on global top-K' (loses recall at N≥10⁵) | `RetrievalScope::EpisodeScoped` restricts Stage 1 to episode CSR member range |
-| **Temporal decay** | Two-stage pipeline (cosine + filter) | Folded into the score before top-K |
-| **Cross-modal retrieval** | Application-level join | NSN graph bridges via warp-cooperative BFS |
-| **Streaming insertion** | Rebuild every N seconds | CSR append + incremental NSN edges, immediately queryable |
+| Signal | In MARS | Status |
+|--------|---------|--------|
+| Episode scope | `RetrievalScope::EpisodeScoped` restricts Stage 1 to the episode's member range | Measured for latency; hit rate is 1.0 by construction on the benchmark |
+| Temporal decay | `score × exp(-λ·age)` before top-K | Implemented; quality effect shown with a FAISS-based emulation |
+| Cross-modal traversal | NSN graph bridges via warp-cooperative BFS | Implemented; no measured quality benefit in the ablation |
+| Insertion | Host-side staging buffer, graph re-uploaded before the next query | No device-side append yet; not measured |
 
 ---
 
 ## Key results
 
-### Headline: episode-scoped retrieval is near-flat at sub-200 µs
+All corpora are synthetic. The paper
+([PDF](paper/main.pdf)) is the authoritative source for every number
+below and says which rows have archived raw output.
 
-When the application supplies `query_episode_id` (embodied loop, AV
-per-track memory, voice/AR session), Stage 1 is restricted to the
-episode CSR member range and BFS is skipped. The work collapses from
-Θ(N·D) to Θ(|episode|·D), and on a single A100 SXM4 40 GB this lands
-near-flat at ~200 µs across three decades of N at **perfect
-cross-modal recall** on the kids-ball multimodal contract:
+### Episode-scoped retrieval: about 0.2 ms from N=10K to N=1M
 
-| N | Global p99 | **Episode-scoped p99** | Speedup | Episode hit@15 |
-|---|-----------:|-----------------------:|:-------:|---------------:|
-| 10K  | 0.349 ms | **0.165 ms** | 2.1× | 0.83 → **1.00** |
-| 50K  | 0.462 ms | **0.172 ms** | 2.7× | 0.88 → **1.00** |
-| 100K | 0.551 ms | **0.174 ms** | 3.2× | 0.79 → **1.00** |
-| 1M   | 2.561 ms | **0.197 ms** | **13×** | 0.84 → **1.00** |
+When the application supplies `query_episode_id`, Stage 1 covers only
+the episode's members and BFS is skipped, so the work falls from
+Θ(N·D) to Θ(|episode|·D). On an A100 SXM4 40 GB, kids-ball benchmark,
+paired probes:
 
-This is **the only configuration in our sweep that meets the 1 ms AV
-deadline at N=10⁶**. See `results/iteration_steps/vast_a100_paired_20260417/`
-for the paired-RNG probes and §6.8 of the paper for the theoretical
-crossover analysis.
+| N | Global p99 | Episode-scoped p99 | Ratio | Global hit@15 |
+|---|-----------:|-------------------:|:-----:|--------------:|
+| 10K  | 0.349 ms | 0.165 ms | 2.1× | 0.83 |
+| 50K  | 0.462 ms | 0.172 ms | 2.7× | 0.88 |
+| 100K | 0.551 ms | 0.174 ms | 3.2× | 0.79 |
+| 1M   | 2.561 ms | 0.197 ms | 13×  | 0.84 |
 
-> **Honest caveat.** Episode-scoped is correct only when the right
-> episode is known *before* the query. It does not solve cross-episode
-> retrieval — that is what the global path with NSN bridges and
-> temporal decay exists for. Both paths are exposed via
-> `--scope=episode|global`.
+Three caveats:
 
-### Global-path scaling (cuBLAS+CUB, FP32)
+- The scoped hit@15 is 1.0 **by construction**: episodes have 10 nodes
+  and K=15, so the scope is the answer set. This is a latency result.
+- The fair comparator is a filtered library search (FAISS with
+  `IDSelector`, CAGRA filtered search). **We have no valid measurement
+  of it.** The GPU flat index in FAISS 1.14.1 does not apply ID
+  selectors, so an earlier "within ~1.3×" figure has been withdrawn.
+- A per-episode ring buffer with one small SGEMV is faster than the
+  scoped path (0.12 ms in an earlier spot check).
 
-Measured on **A100 SXM4 40GB** (D=768, K=10):
+Episode scope only applies when the right episode is known before the
+query. Both paths are available via `--scope=episode|global`.
 
-| Corpus | p99 | Status | VRAM |
-|--------|-----|--------|------|
-| 1K | **0.31 ms** | PASS (1ms) | 3 MB |
-| 10K | **0.44 ms** | PASS (1ms) | 30 MB |
-| 50K | **0.56 ms** | PASS (1ms) | 150 MB |
-| 100K | **0.74 ms** | PASS (5ms) | 300 MB |
-| 1M | **2.67 ms** | PASS | 3.1 GB |
-| 10M | **22.3 ms** | PASS | 30 GB |
-| **13M** | **29.1 ms** | PASS | **40 GB (max)** |
+### Global-path scaling (cuBLAS + CUB, FP32)
 
-All corpus sizes up to 50K pass the **1 ms AV perception deadline**
-with zero misses. 13M memories (maxing 40GB VRAM) at 29 ms p99.
+A100 SXM4 40 GB, D=768, K=10, random embeddings:
 
-**Out-of-core tiled retrieval** (embeddings in host RAM, streamed through GPU):
+| Corpus | Wall p99 | Raw output archived |
+|--------|---------:|:-------------------:|
+| 1K   | 0.31 ms | yes |
+| 10K  | 0.44 ms | yes |
+| 50K  | 0.56 ms | yes |
+| 100K | 0.74 ms | no |
+| 1M   | 2.67 ms | no (kids-ball global path at 1M: 2.5 to 2.6 ms) |
+| 10M  | 22.3 ms | no |
+| 13M  | 29.1 ms | no |
 
-| Corpus | Tiles | Transfer | Compute | Total | Host RAM |
-|--------|-------|----------|---------|-------|----------|
-| 10M | 2 | 2,479 ms | 37.6 ms | 2,517 ms | 30.7 GB |
-| 50M | 10 | 13,100 ms | 203 ms | 14,017 ms | 153.6 GB |
+The global path stays under 1 ms up to about N=100K. Against FAISS
+Flat on the same card with random embeddings, MARS is 1.5 to 1.7 times
+slower up to N=20K and at parity at N=50K.
 
-GPU compute is only 1.5% of total — the bottleneck is PCIe bandwidth at ~12.4 GB/s.
-For real-time workloads, keep the working set in VRAM (up to 13M on A100 40GB).
+An out-of-core tiled path streams tiles from host RAM for corpora
+larger than VRAM (a single 50M run took about 14 s, almost all PCIe
+transfer). It is an offline capacity extension.
 
-**Head-to-head against modern GPU ANN libraries** — paired-probe A100 run
-2026-04-17, kids-ball corpus, query is an IMAGE node and we measure
-`hit@15` of the same-episode TEXT *and* AUDIO neighbors (the embodied
-multimodal contract). See [`results/competitors_20260417/SUMMARY.md`](results/competitors_20260417/SUMMARY.md):
+### Unfiltered FAISS and cuVS on the kids-ball benchmark
 
-| System | N=10K p99 / hit@15 | N=100K p99 / hit@15 | N=1M p99 / hit@15 |
+A100 SXM4 40 GB, 2026-04-17; the probe is an IMAGE node and a hit
+needs a same-episode TEXT and AUDIO vector in the top 15. Raw output:
+[`results/competitors_20260417/`](results/competitors_20260417/).
+
+| System (all unfiltered except the last) | N=10K p99 / hit@15 | N=100K p99 / hit@15 | N=1M p99 / hit@15 |
 |--------|-------------------:|--------------------:|------------------:|
-| FAISS Flat-GPU (exhaustive) | 0.18 ms / **1.00** | 0.78 ms / **1.00** | 6.64 ms / **1.00** |
-| FAISS IVF-GPU (nprobe=64)   | 0.45 ms / 0.52     | 0.60 ms / 0.37      | 1.42 ms / **0.00** |
-| cuVS CAGRA (graph_degree=64) | 3.32 ms / **1.00** | 3.23 ms / 0.01     | 3.25 ms / **0.00** |
-| MARS Global (FP32 cuBLAS)   | 0.47 ms / 0.83     | 0.67 ms / 0.79      | **2.51 ms / 0.84** |
-| MARS Global (FP16 fused)    | **0.28 ms** / 0.83 | 0.66 ms / 0.79      | 3.73 ms / 0.84    |
-| **MARS Episode-scoped**     | **0.19 ms / 1.00** | **0.20 ms / 1.00**  | **0.20 ms / 1.00** |
+| FAISS Flat-GPU (exhaustive) | 0.18 ms / 1.00 | 0.78 ms / 1.00 | 6.64 ms / 1.00 |
+| FAISS IVF-GPU (nprobe=64)   | 0.45 ms / 0.52 | 0.60 ms / 0.37 | 1.42 ms / 0.00 |
+| cuVS CAGRA (graph_degree=64) | 3.32 ms / 1.00 | 3.23 ms / 0.01 | 3.25 ms / 0.00 |
+| MARS global (FP32 cuBLAS)   | 0.47 ms / 0.83 | 0.67 ms / 0.79 | 2.51 ms / 0.84 |
+| MARS global (FP16 fused)    | 0.28 ms / 0.83 | 0.66 ms / 0.79 | 3.73 ms / 0.84 |
+| MARS episode-scoped         | 0.19 ms / 1.00* | 0.20 ms / 1.00* | 0.20 ms / 1.00* |
 
-![Head-to-head competitor benchmark](paper/figures/fig_competitors.png)
+\* by construction.
 
-*Wall-clock p99 (left, log scale) and `hit@15` (right, linear) for six
-systems at N ∈ {10K, 100K, 1M}. MARS Episode-scoped (rightmost green
-bar in each group) is the only system simultaneously below the 1 ms
-AV deadline AND at perfect cross-modal recall everywhere. Generated
-by `scripts/generate_competitor_figures.py` directly from the JSON
-artefacts in `results/competitors_20260417/`.*
+![Kids-ball comparison](paper/figures/fig_competitors.png)
 
-Two findings drove the design (read [`SUMMARY.md`](results/competitors_20260417/SUMMARY.md) for the full trace):
+What this shows:
 
-- **MARS Episode-scoped is Pareto-optimal on the latency–recall frontier** at every N: 33× faster than FAISS Flat at 1M, 16× faster than cuVS CAGRA — both at perfect recall on this metric. ("Pareto-optimal" here means: no measured baseline is simultaneously faster *and* better-recall on this contract; we make no claim about other latency–recall metrics.)
-- **Cosine ANN baselines collapse on this metric at scale**: the kids-ball corpus has tiny clusters (10 nodes per episode, 100 K episodes at 1M), so per-episode TEXT/AUDIO are buried among ~999 990 distractors. CAGRA's graph traversal (even at `search_k=512`) and IVF cells (any nprobe) miss them. MARS keeps episode membership in the graph topology and recovers them in O(member_count).
+- The scoped path is 33 times faster than an **unfiltered** exhaustive
+  FAISS scan at N=1M. It says nothing about a filtered one.
+- Unfiltered IVF and CAGRA lose the episode at N ≥ 100K. That failure
+  mode is known and is why filtered search exists. IVF still recovers
+  75% of the exact top 96 at N=1M, which suggests its partitions follow
+  the per-slot direction in the synthetic corpus; this is untested.
+- The MARS global path is slower than FAISS Flat and has a lower hit
+  rate at N=10K and 100K. The BFS re-ranking is the likely cause.
 
-> **Synthetic-corpus disclaimer.** The kids-ball benchmark uses
-> Gaussian-perturbed cluster centroids in 768-D with a known, dense
-> small-cluster structure. Real-encoder embeddings (CLIP, CLAP, E5)
-> have different distance distributions and broader clusters; the
-> exact crossover N at which cosine ANN loses recall on real data
-> may shift. The qualitative point — that exhaustive cosine + episode
-> CSR is the right primitive when episodes are known and small —
-> should generalise; the absolute hit@15 numbers should not be quoted
-> without re-measurement on the target encoder. A real-encoder
-> validation run is the first item in §10.1 of the paper.
+The kids-ball corpus is synthetic: 10-node episodes (three IMAGE, four
+AUDIO, three TEXT), same-episode cosine about 0.32, cross-episode
+cosine below 0.27. Real encoder outputs will behave differently, and a
+real-encoder run is the main missing experiment.
 
-> **What would be a fairer FAISS baseline.** A FAISS Flat-GPU sweep
-> with `IDSelectorBatch` or `IDSelectorRange` set to the episode
-> member ids would do roughly the same work as MARS Episode-scoped
-> and is the next baseline we should add. We did not run it for this
-> revision; it is queued in §10.1 of the paper.
+![Episode-scoped scaling](paper/figures/fig_episode_scoped_scaling.png)
 
-![Episode-scoped scaling vs. competitors](paper/figures/fig_episode_scoped_scaling.png)
-
-*Same A100 SXM4 40 GB hardware. Episode-scoped MARS (green diamond)
-stays near-flat at ~200 µs across three decades of N while every
-cosine-only baseline either rises with N (FAISS Flat → 6.6 ms at 1M)
-or loses recall on this multimodal-episode metric (CAGRA hit@15 = 0
-at N≥100K). Generated by `scripts/generate_competitor_figures.py`
-directly from the JSON artefacts in `results/competitors_20260417/`.*
-
-See [docs/BENCHMARKS.md](docs/BENCHMARKS.md) for full results across
-GPUs, scaling sweeps to 13M memories, and the FAISS/CAGRA comparison.
+See [docs/BENCHMARKS.md](docs/BENCHMARKS.md) for the per-GPU tables.
 
 ---
 
@@ -181,10 +157,9 @@ sub-millisecond at N ≤ 50K, zero per-query allocation.
 **Episode-scoped fast path** (when `query_episode_id` is supplied —
 embodied loops, AV per-track memory, voice-agent conversation):
 Stage 1 is restricted to the episode's CSR member list and Stage 3
-BFS is skipped entirely. The result is a **near-flat** retrieval
-curve at ~200 µs p99 from N=10K all the way to N=1M, with **perfect
-cross-modal recall** on the kids-ball multimodal contract — the
-green dashed arc in the diagram above.
+BFS is skipped entirely. Latency stays near 0.2 ms p99 from N=10K to
+N=1M on the kids-ball benchmark (the green dashed arc in the diagram
+above). The hit rate on that benchmark is 1.0 by construction.
 
 ---
 
@@ -227,65 +202,44 @@ AR lambda=0.003 (5min), voice lambda=1e-4 (30min).
 
 ---
 
-## FAISS comparison experiments
+## Temporal decay and insertion experiments
 
-### Temporal relevance (AV perception, 9K memories)
+### Temporal relevance (simulated AV perception, 9K memories)
 
-| System | TP@10 | Stale Rate | p99 |
-|--------|-------|------------|-----|
-| FAISS GPU Flat (cosine only) | 0.218 | 0.493 | 0.13 ms |
-| FAISS + post-hoc temporal filter | 0.910 | 0.000 | 0.25 ms |
-| **MARS** (native temporal decay) | **0.910** | **0.000** | **0.26 ms** |
-| Ring buffer + cuBLAS SGEMV (N=2,400) | — | — | 0.12 ms |
+| System | TP@10 | Stale rate | Object recall |
+|--------|------:|-----------:|--------------:|
+| FAISS GPU Flat, cosine only | 0.218 | 0.493 | 1.000 |
+| FAISS top-50 + decay re-rank (λ=0.5) | 0.910 | 0.000 | 0.940 |
 
-MARS matches FAISS + post-hoc filter at identical TP@10 (0.910) and a
-comparable per-query latency (0.26 ms vs 0.25 ms p99). The 0.01 ms gap
-is within run-to-run noise on a non-locked-clock A100, so the
-contribution here is **API consolidation** — the temporal filter
-becomes a kernel parameter rather than a second pipeline stage —
-rather than a raw speedup. A raw cuBLAS-only ring buffer is 3.2× faster
-(0.12 ms at N=2,400, see ARCHITECTURE.md §5.6) but provides no
-temporal decay, cross-modal retrieval, or streaming insertion.
+The decay score raises temporal precision and removes stale results, at
+some cost in object recall. The second row applies the MARS score to a
+FAISS shortlist. **MARS itself was not run on this scenario**; an
+earlier version of this table included a MARS row that this experiment
+did not produce.
 
-### Streaming insertion (60 Hz, 10 dets/frame)
+### Insertion
 
-| System | Freshness | Per-frame cost | Notes |
-|--------|-----------|----------------|-------|
-| FAISS-Flat-GPU (per-frame `add()`) | **100 %** | ~10–20 µs/vec | Index supports streaming `add()`; ties MARS on freshness. |
-| FAISS-IVF-GPU (per-frame `add()`) | 100 % | µs/vec | Recall degrades over time without periodic re-train of cluster centroids. |
-| FAISS (rebuild every 1 s, batched workflow) | 6.8 % | 9.0 ms/rebuild | The strawman. Only relevant if the application chose to defer commits. |
-| **MARS** (online CSR append + incremental NSN edges) | **100 %** | < 5 µs/vec | Adds incremental cross-modal bridges so newly inserted nodes are immediately reachable from BFS, not just from the cosine sweep. |
-
-**Honest framing.** FAISS-Flat-GPU with per-frame `add()` is just as
-fresh as MARS — we acknowledge this. MARS's contribution on the
-streaming side is **API-level consolidation**: a single `insert()`
-call simultaneously updates the dense embedding matrix *and* the NSN
-graph topology (ring lattice, cross-modal bridges, episode CSR), so
-the BFS expansion path stays correct without an offline rebuild
-phase. This matters for embodied loops that depend on cross-modal
-reachability of recent inserts; it does not matter for pure cosine
-top-K, where FAISS-Flat is fine.
+A FAISS deployment that rebuilds its index once per second returned
+nothing fresh for 93.2% of queries. That is a property of the rebuild
+cadence: FAISS Flat with per-frame `add()` has no such window. MARS
+currently stages inserts on the host and re-uploads the graph before
+the next query, which gives the same visibility at O(N) cost. There is
+no device-side append and no measured MARS insertion latency.
 
 ---
 
 ## Comparison to similar projects
 
-| System | GPU-resident | Streaming inserts | Temporal decay | Importance | Cross-modal | Sub-ms p99 | Built for real-time loops |
-|---|---|---|---|---|---|---|---|
-| **FAISS GPU (Flat/IVF)** | ✅ | ❌ rebuild | ❌ | ❌ | ❌ | ✅ | ❌ |
-| **cuVS CAGRA** | ✅ | ❌ batch-build | ❌ | ❌ | ❌ | ❌ (~2.5 ms) | ❌ |
-| **Milvus / Pinecone / Qdrant** | partial | ✅ | ❌ | ❌ | partial | ❌ (DB call) | ❌ |
-| **NVIDIA nvblox / cuVSLAM** | ✅ | ✅ | ❌ | ❌ | ❌ (geometry only) | ✅ | ✅ |
-| **NVIDIA ReMEmbR** | ❌ | ✅ | ❌ | ❌ | partial (VLM) | ❌ | partial |
-| **MARS** | ✅ | ✅ | ✅ native | ✅ | ✅ graph BFS | ✅ | ✅ |
+| System | GPU-resident | Incremental insert | ID / scope filter | Temporal decay in ranking | Cross-modal traversal |
+|---|---|---|---|---|---|
+| FAISS GPU (Flat/IVF) | ✅ | ✅ | partial (CPU; GPU via cuVS path in recent releases) | ❌ | ❌ |
+| cuVS CAGRA | ✅ | ✅ (`extend()`) | ✅ | ❌ | ❌ |
+| Milvus / Qdrant | partial / ❌ | ✅ | ✅ | ❌ | ❌ |
+| MARS | ✅ | partial (host-side) | ✅ | ✅ | ✅ (structural; no measured quality benefit) |
 
-The closest neighbors split into two camps:
-
-**Camp 1 — fast but stateless.** FAISS, CAGRA. Built for static corpora, they optimize Recall@K against a frozen index. They have no concept of *when* a vector was inserted or *whether* it still matters. Not wrong; solving a different problem.
-
-**Camp 2 — stateful but slow.** Milvus, ReMEmbR, Pinecone, Qdrant. They handle streaming and (sometimes) decay, but the retrieval path is a database call measured in tens of milliseconds. Fine for batch and chat. Fatal for sensor-rate loops.
-
-**MARS sits in both camps at once:** GPU-resident like Camp 1, continuously updating like Camp 2. The August 2025 arXiv survey *Multimodal Data Storage and Retrieval for Embodied AI* names this gap as *"a fundamental tension between long-term semantic coherence and real-time responsiveness."* MARS is the first GPU-kernel-level answer to it.
+An application can build any missing control on top of any of these
+systems. What MARS offers is the three controls behind one GPU-side
+call.
 
 ---
 
@@ -295,7 +249,7 @@ The closest neighbors split into two camps:
 
 | Feature | Branch | Status |
 |---------|--------|--------|
-| **Episode-scoped retrieval** — `RetrievalScope::EpisodeScoped` restricts Stage 1 to episode members, skips BFS, near-flat ~200 µs at N=1M | `feature/landscape-2026-improvements` | **Shipped, validated on A100** |
+| **Episode-scoped retrieval**: `RetrievalScope::EpisodeScoped` restricts Stage 1 to episode members, skips BFS, about 0.2 ms at N=1M | `feature/landscape-2026-improvements` | **Shipped, validated on A100** |
 | **FP16 fused cosine** — hand-fused FP16 + temporal-decay kernel; opt-in via `--use-fp16` flag | `feature/landscape-2026-improvements` | **Shipped, validated** (wins at N≤10K, loses at N=1M — opt-in only) |
 | **Head-to-head competitor benchmarks** — paired-RNG FAISS-GPU and cuVS CAGRA harness (`scripts/bench_kids_ball_{faiss,cuvs_cagra}.py`) | `feature/landscape-2026-improvements` | **Shipped, see [`SUMMARY.md`](results/competitors_20260417/SUMMARY.md)** |
 
@@ -399,14 +353,15 @@ docs/                  Architecture, benchmarks, validation guides
 
 ```bibtex
 @misc{fratepietro2026mars,
-  title     = {{MARS}: Episode-Scoped {GPU} Retrieval for Real-Time
-               Embodied {AI}, with Native Temporal Decay and
+  title     = {{MARS} ({M}emory for {A}utonomous {R}eal-{T}ime {S}ystems):
+               Episode-Scoped {GPU} Retrieval for Real-Time
+               Embodied {AI} with Native Temporal Decay and
                Cross-Modal Bridges},
   author    = {Fratepietro, Antonello},
   year      = {2026},
   publisher = {Zenodo},
-  doi       = {10.5281/zenodo.21409007},
-  url       = {https://doi.org/10.5281/zenodo.21409007}
+  doi       = {10.5281/zenodo.24622392},
+  url       = {https://doi.org/10.5281/zenodo.24622392}
 }
 ```
 

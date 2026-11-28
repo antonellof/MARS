@@ -1,4 +1,4 @@
-# Contributing to MARS
+# Contributing to MARS (Memory for Autonomous Real-Time Systems)
 
 Thanks for your interest! This project welcomes contributions across several
 areas.

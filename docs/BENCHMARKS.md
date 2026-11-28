@@ -3,6 +3,14 @@
 Detailed performance data for MARS. All numbers are measured on real
 hardware via vast.ai.
 
+> **Where this file and the paper differ, the paper is right.** The
+> November 2026 revision of `paper/main.tex` re-checked every table
+> against `results/`. In particular: the filtered-FAISS "~1.3×" figure
+> is withdrawn (no valid measurement), MARS has no device-side
+> streaming insert, the graph ablation shows no quality effect, and
+> the kids-ball episodes are 3 IMAGE / 4 AUDIO / 3 TEXT with
+> same-episode cosine about 0.32.
+
 > **Statistical caveat (read first).** Reported p99s come from
 > 128–256 paired probes on **non-locked-clock** vast.ai instances
 > with shared multi-tenant hosts. At the sub-millisecond scale,
@@ -80,9 +88,10 @@ metric = `episode_cross_modal_hit_rate_top15`:
 
 Two findings:
 
-1. **MARS Episode-scoped is Pareto-optimal** on the latency–recall
-   frontier at every N. At N=1M it is 33× faster than FAISS-Flat
-   (the only baseline matching its hit@15) and 16× faster than CAGRA.
+1. **MARS Episode-scoped is faster than every unfiltered baseline
+   from N=100K.** At N=1M it is 33× faster than unfiltered FAISS-Flat
+   and 16× faster than CAGRA. Its hit@15 is 1.0 by construction, and
+   no filtered baseline has been measured.
 2. **Cosine ANN baselines lose recall on the multimodal+episode
    metric at scale.** With 10-node episodes and 999 990 distractors
    at N=1M, FAISS-IVF and CAGRA cannot recover the per-episode
@@ -111,7 +120,7 @@ All systems measured on the same machine with the same data:
 > closes at large N (the ~0.44 vs 0.35 ms gap at N=50K, then crossing
 > over by N=100K — see the head-to-head table above). For pure cosine
 > top-K, FAISS-Flat at small N is faster. The MARS overhead buys
-> kernel-level temporal decay, cross-modal BFS, and streaming inserts.
+> kernel-level temporal decay and cross-modal BFS.
 
 ### GPU kernel time (excluding host overhead)
 
@@ -218,9 +227,8 @@ All systems measured on the same machine with the same data:
 | 100K | 0.670 ms | 0.655 ms | flat |
 | 1M   | **2.507 ms** | 3.731 ms | **+49 %** |
 
-cuBLAS `Sgemv` exploits Tensor Core paths and per-arch tile
-heuristics that the hand-fused kernel cannot match once N exceeds
-the L2 working set. Use `--use-fp16` for N < 100K only; default to
+The library GEMV is faster than the hand-fused kernel at large N; we
+have not profiled why. Use `--use-fp16` for N < 100K only; default to
 cuBLAS for production deployments at large N.
 
 ---

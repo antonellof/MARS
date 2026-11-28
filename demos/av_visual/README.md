@@ -1,4 +1,4 @@
-# MARS Visual Demo — Predictive Failure Prevention
+# MARS (Memory for Autonomous Real-Time Systems) Visual Demo: Predictive Failure Prevention
 
 A 35-second video demonstrating MARS cross-modal memory using **real factory footage**, a **3D KUKA robot arm**, and **real audio**.
 
